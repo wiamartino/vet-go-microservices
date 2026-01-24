@@ -1,0 +1,84 @@
+package routes
+
+import (
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+
+	"github.com/vet-go/client-service/controllers"
+	"github.com/vet-go/client-service/middlewares"
+)
+
+// SetupRouter configures all routes for the client service
+func SetupRouter(
+	clientCtrl *controllers.ClientController,
+	petCtrl *controllers.PetController,
+	allergyCtrl *controllers.AllergyController,
+) *gin.Engine {
+	router := gin.Default()
+
+	// CORS configuration
+	config := cors.DefaultConfig()
+	config.AllowAllOrigins = true
+	config.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization"}
+	config.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
+	router.Use(cors.New(config))
+
+	// Health check endpoint (no auth required)
+	router.GET("/health", func(c *gin.Context) {
+		c.JSON(200, gin.H{
+			"status":  "healthy",
+			"service": "client-service",
+		})
+	})
+
+	// API v1 routes
+	v1 := router.Group("/api/v1")
+	{
+		// Public routes (if any in the future)
+		// public := v1.Group("")
+		// {
+		// }
+
+		// Protected routes (require authentication)
+		protected := v1.Group("")
+		protected.Use(middlewares.AuthMiddleware())
+		{
+			// Client routes
+			clients := protected.Group("/clients")
+			{
+				clients.GET("", clientCtrl.ListClients)
+				clients.GET("/:id", clientCtrl.GetClient)
+				clients.POST("", clientCtrl.CreateClient)
+				clients.PUT("/:id", clientCtrl.UpdateClient)
+				clients.DELETE("/:id", clientCtrl.DeleteClient)
+
+				// Nested pet routes under client
+				clients.GET("/:id/pets", petCtrl.GetPetsByClient)
+			}
+
+			// Pet routes
+			pets := protected.Group("/pets")
+			{
+				pets.GET("", petCtrl.ListPets)
+				pets.GET("/:id", petCtrl.GetPet)
+				pets.POST("", petCtrl.CreatePet)
+				pets.PUT("/:id", petCtrl.UpdatePet)
+				pets.DELETE("/:id", petCtrl.DeletePet)
+
+				// Nested allergy routes under pet
+				pets.GET("/:id/allergies", allergyCtrl.GetAllergiesByPet)
+				pets.GET("/:id/allergies/active", allergyCtrl.GetActiveAllergiesByPet)
+			}
+
+			// Allergy routes
+			allergies := protected.Group("/allergies")
+			{
+				allergies.POST("", allergyCtrl.CreateAllergy)
+				allergies.PUT("/:id", allergyCtrl.UpdateAllergy)
+				allergies.DELETE("/:id", allergyCtrl.DeleteAllergy)
+			}
+		}
+	}
+
+	return router
+}
