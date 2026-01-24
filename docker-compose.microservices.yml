@@ -1,0 +1,300 @@
+version: '3.8'
+
+services:
+  # Databases
+  auth-db:
+    image: postgres:15-alpine
+    container_name: vet-go-auth-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: auth_service_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+    networks:
+      - vet-go-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  client-db:
+    image: postgres:15-alpine
+    container_name: vet-go-client-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: client_service_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - client-db-data:/var/lib/postgresql/data
+    networks:
+      - vet-go-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  appointment-db:
+    image: postgres:15-alpine
+    container_name: vet-go-appointment-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: appointment_service_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - appointment-db-data:/var/lib/postgresql/data
+    networks:
+      - vet-go-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  medical-db:
+    image: postgres:15-alpine
+    container_name: vet-go-medical-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: medical_service_db
+    ports:
+      - "5435:5432"
+    volumes:
+      - medical-db-data:/var/lib/postgresql/data
+    networks:
+      - vet-go-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  billing-db:
+    image: postgres:15-alpine
+    container_name: vet-go-billing-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: billing_service_db
+    ports:
+      - "5436:5432"
+    volumes:
+      - billing-db-data:/var/lib/postgresql/data
+    networks:
+      - vet-go-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Microservices
+  auth-service:
+    build:
+      context: ./services
+      dockerfile: auth-service/Dockerfile
+    container_name: vet-go-auth-service
+    ports:
+      - "8081:8081"
+    environment:
+      DB_HOST: auth-db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: auth_service_db
+      DB_PORT: 5432
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      JWT_SECRET_KEY: your_super_secret_jwt_key_change_in_production
+      JWT_ISSUER: vet-go-auth-service
+      JWT_TIMEOUT_HOURS: 24
+      SERVER_PORT: 8081
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    networks:
+      - vet-go-network
+    restart: unless-stopped
+
+  client-service:
+    build:
+      context: ./services
+      dockerfile: client-service/Dockerfile
+    container_name: vet-go-client-service
+    ports:
+      - "8082:8082"
+    environment:
+      DB_HOST: client-db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: client_service_db
+      DB_PORT: 5432
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      JWT_SECRET_KEY: your_super_secret_jwt_key_change_in_production
+      AUTH_SERVICE_URL: http://auth-service:8081
+      SERVER_PORT: 8082
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+    depends_on:
+      client-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+    networks:
+      - vet-go-network
+    restart: unless-stopped
+
+  appointment-service:
+    build:
+      context: ./services
+      dockerfile: appointment-service/Dockerfile
+    container_name: vet-go-appointment-service
+    ports:
+      - "8083:8083"
+    environment:
+      DB_HOST: appointment-db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: appointment_service_db
+      DB_PORT: 5432
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      JWT_SECRET_KEY: your_super_secret_jwt_key_change_in_production
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CLIENT_SERVICE_URL: http://client-service:8082
+      SERVER_PORT: 8083
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+    depends_on:
+      appointment-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      client-service:
+        condition: service_started
+    networks:
+      - vet-go-network
+    restart: unless-stopped
+
+  medical-service:
+    build:
+      context: ./services
+      dockerfile: medical-service/Dockerfile
+    container_name: vet-go-medical-service
+    ports:
+      - "8084:8084"
+    environment:
+      DB_HOST: medical-db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: medical_service_db
+      DB_PORT: 5432
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      JWT_SECRET_KEY: your_super_secret_jwt_key_change_in_production
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CLIENT_SERVICE_URL: http://client-service:8082
+      APPOINTMENT_SERVICE_URL: http://appointment-service:8083
+      SERVER_PORT: 8084
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+    depends_on:
+      medical-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      client-service:
+        condition: service_started
+      appointment-service:
+        condition: service_started
+    networks:
+      - vet-go-network
+    restart: unless-stopped
+
+  billing-service:
+    build:
+      context: ./services
+      dockerfile: billing-service/Dockerfile
+    container_name: vet-go-billing-service
+    ports:
+      - "8085:8085"
+    environment:
+      DB_HOST: billing-db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: billing_service_db
+      DB_PORT: 5432
+      DB_SSLMODE: disable
+      DB_TIMEZONE: UTC
+      JWT_SECRET_KEY: your_super_secret_jwt_key_change_in_production
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CLIENT_SERVICE_URL: http://client-service:8082
+      APPOINTMENT_SERVICE_URL: http://appointment-service:8083
+      MEDICAL_SERVICE_URL: http://medical-service:8084
+      SERVER_PORT: 8085
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+    depends_on:
+      billing-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      client-service:
+        condition: service_started
+      appointment-service:
+        condition: service_started
+      medical-service:
+        condition: service_started
+    networks:
+      - vet-go-network
+    restart: unless-stopped
+
+  # API Gateway
+  api-gateway:
+    build:
+      context: ./services
+      dockerfile: api-gateway/Dockerfile
+    container_name: vet-go-api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CLIENT_SERVICE_URL: http://client-service:8082
+      APPOINTMENT_SERVICE_URL: http://appointment-service:8083
+      MEDICAL_SERVICE_URL: http://medical-service:8084
+      BILLING_SERVICE_URL: http://billing-service:8085
+      JWT_SECRET_KEY: your_super_secret_jwt_key_change_in_production
+      SERVER_PORT: 8080
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+    depends_on:
+      - auth-service
+      - client-service
+      - appointment-service
+      - medical-service
+      - billing-service
+    networks:
+      - vet-go-network
+    restart: unless-stopped
+
+networks:
+  vet-go-network:
+    driver: bridge
+
+volumes:
+  auth-db-data:
+  client-db-data:
+  appointment-db-data:
+  medical-db-data:
+  billing-db-data:

@@ -1,0 +1,85 @@
+# Makefile for Microservices
+
+.PHONY: help build-all start stop restart logs clean test
+
+# Colors for output
+GREEN  := $(shell tput -Txterm setaf 2)
+YELLOW := $(shell tput -Txterm setaf 3)
+RESET  := $(shell tput -Txterm sgr0)
+
+help:
+	@echo "$(GREEN)Microservices Management$(RESET)"
+	@echo ""
+	@echo "$(YELLOW)Available commands:$(RESET)"
+	@echo "  make start           - Start all microservices"
+	@echo "  make stop            - Stop all microservices"
+	@echo "  make restart         - Restart all microservices"
+	@echo "  make build-all       - Build all microservices"
+	@echo "  make logs            - View logs from all services"
+	@echo "  make logs-auth       - View Auth Service logs"
+	@echo "  make logs-client     - View Client Service logs"
+	@echo "  make logs-appointment- View Appointment Service logs"
+	@echo "  make logs-medical    - View Medical Service logs"
+	@echo "  make logs-billing    - View Billing Service logs"
+	@echo "  make logs-gateway    - View API Gateway logs"
+	@echo "  make ps              - Show service status"
+	@echo "  make clean           - Stop and remove all containers and volumes"
+	@echo "  make test            - Run tests"
+	@echo "  make health          - Check health of all services"
+
+start:
+	@echo "$(GREEN)Starting all microservices...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml up -d
+
+stop:
+	@echo "$(YELLOW)Stopping all microservices...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml down
+
+restart: stop start
+
+build-all:
+	@echo "$(GREEN)Building all microservices...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml build
+
+logs:
+	docker-compose -f docker-compose.microservices.yml logs -f
+
+logs-auth:
+	docker-compose -f docker-compose.microservices.yml logs -f auth-service
+
+logs-client:
+	docker-compose -f docker-compose.microservices.yml logs -f client-service
+
+logs-appointment:
+	docker-compose -f docker-compose.microservices.yml logs -f appointment-service
+
+logs-medical:
+	docker-compose -f docker-compose.microservices.yml logs -f medical-service
+
+logs-billing:
+	docker-compose -f docker-compose.microservices.yml logs -f billing-service
+
+logs-gateway:
+	docker-compose -f docker-compose.microservices.yml logs -f api-gateway
+
+ps:
+	docker-compose -f docker-compose.microservices.yml ps
+
+clean:
+	@echo "$(YELLOW)Cleaning up...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml down -v
+	@echo "$(GREEN)Cleanup complete$(RESET)"
+
+test:
+	@echo "$(GREEN)Running tests...$(RESET)"
+	@cd services/auth-service && go test ./... -v
+	# Add more service tests as they are implemented
+
+health:
+	@echo "$(GREEN)Checking service health...$(RESET)"
+	@echo "API Gateway:"; curl -s http://localhost:8080/health | jq . || echo "Not available"
+	@echo "Auth Service:"; curl -s http://localhost:8081/health | jq . || echo "Not available"
+	@echo "Client Service:"; curl -s http://localhost:8082/health | jq . || echo "Not available"
+	@echo "Appointment Service:"; curl -s http://localhost:8083/health | jq . || echo "Not available"
+	@echo "Medical Service:"; curl -s http://localhost:8084/health | jq . || echo "Not available"
+	@echo "Billing Service:"; curl -s http://localhost:8085/health | jq . || echo "Not available"
