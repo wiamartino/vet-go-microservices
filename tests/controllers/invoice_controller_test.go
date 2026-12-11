@@ -91,8 +91,8 @@ func TestInvoiceController(t *testing.T) {
 		router := testhelpers.SetupTestRouter()
 		router.POST("/invoices", invoiceController.CreateInvoice)
 
-		// Use explicit JSON; current handler validation may reject
-		jsonBody := `{"client_id":1,"appointment_id":1,"total":300.00}`
+		// Wrong JSON types: client_id must be a number, total a number
+		jsonBody := `{"client_id":"not-a-number","appointment_id":1,"total":"300"}`
 
 		// Act
 		req, _ := http.NewRequest("POST", "/invoices", bytes.NewBufferString(jsonBody))
@@ -236,20 +236,11 @@ func TestInvoiceController(t *testing.T) {
 		router := testhelpers.SetupTestRouter()
 		router.PUT("/invoices/:id", invoiceController.UpdateInvoice)
 
-		invoice := domain.Invoice{
-			InvoiceID:     1,
-			ClientID:      1,
-			AppointmentID: 1,
-			Total:         400.00,
-			Date:          time.Now(),
-		}
-
-		// For invalid payload scenario, controller may reject before calling repo
-
-		jsonData, _ := json.Marshal(invoice)
+		// Wrong JSON type: total must be a number
+		jsonBody := `{"client_id":1,"appointment_id":1,"total":"four hundred"}`
 
 		// Act
-		req, _ := http.NewRequest("PUT", "/invoices/1", bytes.NewBuffer(jsonData))
+		req, _ := http.NewRequest("PUT", "/invoices/1", bytes.NewBufferString(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
