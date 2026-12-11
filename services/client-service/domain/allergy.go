@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // AllergySeverity represents the severity level of an allergy
 type AllergySeverity string
@@ -34,7 +37,7 @@ type Allergy struct {
 	DiagnosedDate time.Time       `json:"diagnosed_date"`
 	DiagnosedBy   *uint           `json:"diagnosed_by,omitempty"`
 	Notes         string          `json:"notes,omitempty"`
-	IsActive      bool            `json:"is_active" gorm:"default:true"`
+	IsActive      bool            `json:"is_active" gorm:"not null"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
@@ -48,4 +51,22 @@ type AllergyRepository interface {
 	Create(allergy *Allergy) error
 	Update(allergy *Allergy) error
 	Delete(id uint) error
+}
+
+// UnmarshalJSON decodes a Allergy, treating an omitted "is_active" as true:
+// a newly reported allergy is active unless the caller explicitly says otherwise. An explicit false
+// is preserved. (There is deliberately no GORM default on IsActive: with one,
+// GORM treats an explicit false as "unset" and inserts true instead.)
+func (a *Allergy) UnmarshalJSON(data []byte) error {
+	type alias Allergy // alias has no methods, avoiding recursion
+	aux := struct {
+		*alias
+		IsActive *bool `json:"is_active"`
+	}{alias: (*alias)(a)}
+
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	a.IsActive = aux.IsActive == nil || *aux.IsActive
+	return nil
 }

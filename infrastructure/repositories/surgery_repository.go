@@ -1,9 +1,12 @@
 package repositories
 
 import (
+	"time"
+
+	"gorm.io/gorm/clause"
+
 	"go-vet/domain"
 	"go-vet/infrastructure/database"
-	"time"
 )
 
 type surgeryRepository struct {
@@ -38,9 +41,10 @@ func (r *surgeryRepository) FindByStatus(status domain.SurgeryStatus) ([]domain.
 	return surgeries, err
 }
 
+// FindScheduledSurgeries returns surgeries in the half-open range [startDate, endDate).
 func (r *surgeryRepository) FindScheduledSurgeries(startDate, endDate time.Time) ([]domain.Surgery, error) {
 	var surgeries []domain.Surgery
-	err := r.db.Where("scheduled_date BETWEEN ? AND ?", startDate, endDate).Preload("Pet").Preload("Veterinarian").Order("scheduled_date ASC").Find(&surgeries).Error
+	err := r.db.Where("scheduled_date >= ? AND scheduled_date < ?", startDate, endDate).Preload("Pet").Preload("Veterinarian").Order("scheduled_date ASC").Find(&surgeries).Error
 	return surgeries, err
 }
 
@@ -49,7 +53,7 @@ func (r *surgeryRepository) Create(surgery *domain.Surgery) error {
 }
 
 func (r *surgeryRepository) Update(surgery *domain.Surgery) error {
-	return r.db.Save(surgery).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(surgery).Error
 }
 
 func (r *surgeryRepository) Delete(id uint) error {

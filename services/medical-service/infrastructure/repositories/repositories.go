@@ -3,6 +3,8 @@ package repositories
 import (
 	"time"
 
+	"gorm.io/gorm/clause"
+
 	"github.com/vet-go/medical-service/domain"
 	"github.com/vet-go/medical-service/infrastructure/database"
 )
@@ -61,7 +63,7 @@ func (r *MedicalRecordRepository) Create(record *domain.MedicalRecord) error {
 }
 
 func (r *MedicalRecordRepository) Update(record *domain.MedicalRecord) error {
-	return r.db.Save(record).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(record).Error
 }
 
 func (r *MedicalRecordRepository) Delete(id uint) error {
@@ -106,7 +108,7 @@ func (r *TreatmentRepository) Create(treatment *domain.Treatment) error {
 }
 
 func (r *TreatmentRepository) Update(treatment *domain.Treatment) error {
-	return r.db.Save(treatment).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(treatment).Error
 }
 
 func (r *TreatmentRepository) Delete(id uint) error {
@@ -160,7 +162,7 @@ func (r *MedicationRepository) Create(medication *domain.Medication) error {
 }
 
 func (r *MedicationRepository) Update(medication *domain.Medication) error {
-	return r.db.Save(medication).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(medication).Error
 }
 
 func (r *MedicationRepository) Delete(id uint) error {
@@ -214,7 +216,7 @@ func (r *VaccinationRepository) Create(vaccination *domain.Vaccination) error {
 }
 
 func (r *VaccinationRepository) Update(vaccination *domain.Vaccination) error {
-	return r.db.Save(vaccination).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(vaccination).Error
 }
 
 func (r *VaccinationRepository) Delete(id uint) error {
@@ -267,7 +269,7 @@ func (r *SurgeryRepository) Create(surgery *domain.Surgery) error {
 }
 
 func (r *SurgeryRepository) Update(surgery *domain.Surgery) error {
-	return r.db.Save(surgery).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(surgery).Error
 }
 
 func (r *SurgeryRepository) Delete(id uint) error {

@@ -1,9 +1,12 @@
 package repositories
 
 import (
+	"time"
+
+	"gorm.io/gorm/clause"
+
 	"go-vet/domain"
 	"go-vet/infrastructure/database"
-	"time"
 )
 
 type vaccinationRepository struct {
@@ -50,7 +53,7 @@ func (r *vaccinationRepository) Create(vaccination *domain.Vaccination) error {
 }
 
 func (r *vaccinationRepository) Update(vaccination *domain.Vaccination) error {
-	return r.db.Save(vaccination).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(vaccination).Error
 }
 
 func (r *vaccinationRepository) Delete(id uint) error {

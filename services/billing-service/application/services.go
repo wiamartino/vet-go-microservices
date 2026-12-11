@@ -51,15 +51,14 @@ func (s *InvoiceService) CreateInvoice(invoice domain.Invoice, authHeader string
 		invoice.InvoiceNumber = s.generateInvoiceNumber()
 	}
 
-	// Calculate total from items
-	totalAmount := 0.0
-	for i := range invoice.Items {
-		invoice.Items[i].Amount = float64(invoice.Items[i].Quantity) * invoice.Items[i].UnitPrice
-		totalAmount += invoice.Items[i].Amount
+	if !invoice.DueDate.IsZero() && !invoice.IssueDate.IsZero() && invoice.DueDate.Before(invoice.IssueDate) {
+		return domain.Invoice{}, badRequest("due date must not be before issue date")
 	}
-	invoice.TotalAmount = totalAmount
+
+	// Totals are always computed server-side; client-sent values are ignored.
+	invoice.TotalAmount = priceItems(invoice.Items)
 	invoice.PaidAmount = 0
-	invoice.Balance = totalAmount
+	invoice.Balance = invoice.TotalAmount
 	invoice.Status = "pending"
 
 	// Set issue date if not provided
@@ -68,6 +67,17 @@ func (s *InvoiceService) CreateInvoice(invoice domain.Invoice, authHeader string
 	}
 
 	return s.repo.Create(invoice)
+}
+
+// priceItems sets each item's amount (rounded to cents) and returns the total.
+func priceItems(items []domain.InvoiceItem) float64 {
+	var totalCents int64
+	for i := range items {
+		items[i].UnitPrice = domain.RoundMoney(items[i].UnitPrice)
+		items[i].Amount = domain.RoundMoney(float64(items[i].Quantity) * items[i].UnitPrice)
+		totalCents += domain.ToCents(items[i].Amount)
+	}
+	return float64(totalCents) / 100
 }
 
 func (s *InvoiceService) GetInvoice(id uint) (domain.Invoice, error) {
@@ -94,30 +104,51 @@ func (s *InvoiceService) GetOverdueInvoices() ([]domain.Invoice, error) {
 	return s.repo.FindOverdue()
 }
 
-func (s *InvoiceService) UpdateInvoice(id uint, updates domain.Invoice) (domain.Invoice, error) {
-	existing, err := s.repo.FindByID(id)
-	if err != nil {
-		return domain.Invoice{}, err
-	}
+// UpdateInvoice applies the editable fields in update. Status, paid amount
+// and balance are never taken from the caller; they are recomputed.
+func (s *InvoiceService) UpdateInvoice(id uint, update domain.InvoiceUpdate) (domain.Invoice, error) {
+	invoice, err := s.repo.ApplyUpdate(id, func(inv *domain.Invoice) (bool, error) {
+		if inv.Status == "paid" || inv.Status == "cancelled" {
+			return false, conflict("cannot update paid or cancelled invoices")
+		}
 
-	// Cannot update paid or cancelled invoices
-	if existing.Status == "paid" || existing.Status == "cancelled" {
-		return domain.Invoice{}, errors.New("cannot update paid or cancelled invoices")
-	}
+		if update.DueDate != nil {
+			if update.DueDate.Before(inv.IssueDate) {
+				return false, badRequest("due date must not be before issue date")
+			}
+			inv.DueDate = *update.DueDate
+		}
+		if update.Notes != nil {
+			inv.Notes = *update.Notes
+		}
+		if update.AppointmentID != nil {
+			inv.AppointmentID = update.AppointmentID
+		}
 
-	updates.ID = id
-	return s.repo.Update(updates)
+		if update.Items == nil {
+			return false, nil
+		}
+		items := *update.Items
+		total := priceItems(items)
+		if domain.ToCents(total) < domain.ToCents(inv.PaidAmount) {
+			return false, conflict("new invoice total is less than the amount already paid")
+		}
+		inv.Items = items
+		inv.TotalAmount = total
+		return true, nil
+	})
+	return invoice, mapNotFound(err, "invoice")
 }
 
 func (s *InvoiceService) DeleteInvoice(id uint) error {
 	invoice, err := s.repo.FindByID(id)
 	if err != nil {
-		return err
+		return notFound("invoice not found")
 	}
 
-	// Cannot delete paid invoices
-	if invoice.Status == "paid" {
-		return errors.New("cannot delete paid invoices")
+	// Deleting would cascade-delete payment records; cancel instead.
+	if invoice.Status == "paid" || len(invoice.Payments) > 0 {
+		return conflict("cannot delete an invoice that has payments")
 	}
 
 	return s.repo.Delete(id)
@@ -126,11 +157,11 @@ func (s *InvoiceService) DeleteInvoice(id uint) error {
 func (s *InvoiceService) CancelInvoice(id uint) error {
 	invoice, err := s.repo.FindByID(id)
 	if err != nil {
-		return err
+		return notFound("invoice not found")
 	}
 
 	if invoice.Status == "paid" {
-		return errors.New("cannot cancel paid invoices")
+		return conflict("cannot cancel paid invoices")
 	}
 
 	return s.repo.UpdateStatus(id, "cancelled")
@@ -161,12 +192,16 @@ func (s *InvoiceService) validateClient(clientID uint, authHeader string) error 
 	resp, err := s.getFromClientService(url, authHeader)
 	if err != nil {
 		logrus.WithError(err).Error("Failed to validate client")
-		return errors.New("failed to validate client")
+		return badGateway("failed to validate client with client service")
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return errors.New("client not found")
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return badRequest("client not found")
+	case resp.StatusCode != http.StatusOK:
+		logrus.WithField("status", resp.StatusCode).Error("Unexpected client service response validating client")
+		return badGateway("failed to validate client with client service")
 	}
 
 	return nil
@@ -177,12 +212,16 @@ func (s *InvoiceService) validatePet(petID, clientID uint, authHeader string) er
 	resp, err := s.getFromClientService(url, authHeader)
 	if err != nil {
 		logrus.WithError(err).Error("Failed to validate pet")
-		return errors.New("failed to validate pet")
+		return badGateway("failed to validate pet with client service")
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return errors.New("pet not found")
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return badRequest("pet not found")
+	case resp.StatusCode != http.StatusOK:
+		logrus.WithField("status", resp.StatusCode).Error("Unexpected client service response validating pet")
+		return badGateway("failed to validate pet with client service")
 	}
 
 	// Parse response to check if pet belongs to client
@@ -202,7 +241,7 @@ func (s *InvoiceService) validatePet(petID, clientID uint, authHeader string) er
 	}
 
 	if result.Data.ClientID != clientID {
-		return errors.New("pet does not belong to the specified client")
+		return badRequest("pet does not belong to the specified client")
 	}
 
 	return nil
@@ -221,40 +260,32 @@ func NewPaymentService(repo domain.PaymentRepository, invoiceRepo domain.Invoice
 	}
 }
 
+// paymentGuard enforces the rules for adding or changing a payment of
+// amount: the invoice must not be cancelled and must not be overpaid.
+// It runs while the invoice row is locked.
+func paymentGuard(amount float64) domain.PaymentGuard {
+	return func(invoice domain.Invoice, paidByOthers float64) error {
+		if invoice.Status == "cancelled" {
+			return conflict("cannot pay cancelled invoices")
+		}
+		remaining := domain.ToCents(invoice.TotalAmount) - domain.ToCents(paidByOthers)
+		if domain.ToCents(amount) > remaining {
+			return badRequest(fmt.Sprintf("payment amount (%.2f) exceeds invoice balance (%.2f)",
+				amount, float64(remaining)/100))
+		}
+		return nil
+	}
+}
+
 func (s *PaymentService) CreatePayment(payment domain.Payment) (domain.Payment, error) {
-	// Validate invoice exists
-	invoice, err := s.invoiceRepo.FindByID(payment.InvoiceID)
-	if err != nil {
-		return domain.Payment{}, errors.New("invoice not found")
-	}
-
-	// Cannot pay cancelled invoices
-	if invoice.Status == "cancelled" {
-		return domain.Payment{}, errors.New("cannot pay cancelled invoices")
-	}
-
-	// Cannot overpay
-	if payment.Amount > invoice.Balance {
-		return domain.Payment{}, fmt.Errorf("payment amount (%.2f) exceeds invoice balance (%.2f)", payment.Amount, invoice.Balance)
-	}
-
-	// Set payment date if not provided
+	payment.ID = 0
+	payment.Amount = domain.RoundMoney(payment.Amount)
 	if payment.PaymentDate.IsZero() {
 		payment.PaymentDate = time.Now()
 	}
 
-	// Create payment
-	createdPayment, err := s.repo.Create(payment)
-	if err != nil {
-		return domain.Payment{}, err
-	}
-
-	// Recalculate invoice balance and update status
-	if err := s.invoiceRepo.CalculateBalance(payment.InvoiceID); err != nil {
-		logrus.WithError(err).Error("Failed to update invoice balance")
-	}
-
-	return createdPayment, nil
+	created, err := s.repo.CreateChecked(payment, paymentGuard(payment.Amount))
+	return created, mapNotFound(err, "invoice")
 }
 
 func (s *PaymentService) GetPayment(id uint) (domain.Payment, error) {
@@ -269,42 +300,26 @@ func (s *PaymentService) GetPaymentsByInvoice(invoiceID uint) ([]domain.Payment,
 	return s.repo.FindByInvoiceID(invoiceID)
 }
 
+// UpdatePayment changes a payment's date, amount, method, transaction ID and
+// notes. The invoice can't be changed, and the overpayment check applies.
 func (s *PaymentService) UpdatePayment(id uint, updates domain.Payment) (domain.Payment, error) {
 	existing, err := s.repo.FindByID(id)
 	if err != nil {
-		return domain.Payment{}, err
+		return domain.Payment{}, notFound("payment not found")
 	}
 
-	updates.ID = id
-	updates.InvoiceID = existing.InvoiceID // Cannot change invoice
-
-	updatedPayment, err := s.repo.Update(updates)
-	if err != nil {
-		return domain.Payment{}, err
+	existing.Amount = domain.RoundMoney(updates.Amount)
+	existing.PaymentMethod = updates.PaymentMethod
+	existing.TransactionID = updates.TransactionID
+	existing.Notes = updates.Notes
+	if !updates.PaymentDate.IsZero() {
+		existing.PaymentDate = updates.PaymentDate
 	}
 
-	// Recalculate invoice balance
-	if err := s.invoiceRepo.CalculateBalance(existing.InvoiceID); err != nil {
-		logrus.WithError(err).Error("Failed to update invoice balance")
-	}
-
-	return updatedPayment, nil
+	updated, err := s.repo.UpdateChecked(existing, paymentGuard(existing.Amount))
+	return updated, mapNotFound(err, "invoice")
 }
 
 func (s *PaymentService) DeletePayment(id uint) error {
-	payment, err := s.repo.FindByID(id)
-	if err != nil {
-		return err
-	}
-
-	if err := s.repo.Delete(id); err != nil {
-		return err
-	}
-
-	// Recalculate invoice balance
-	if err := s.invoiceRepo.CalculateBalance(payment.InvoiceID); err != nil {
-		logrus.WithError(err).Error("Failed to update invoice balance")
-	}
-
-	return nil
+	return mapNotFound(s.repo.Delete(id), "payment")
 }
