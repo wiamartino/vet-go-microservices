@@ -6,6 +6,7 @@ import (
 	"go-vet/infrastructure/database"
 	"go-vet/routes"
 	"go-vet/utils"
+	jwtUtils "go-vet/utils/jwt"
 
 	_ "go-vet/docs" // Import generated docs
 
@@ -36,6 +37,17 @@ func main() {
 	// Initialize logging first
 	utils.SetupLogging()
 
+	// Refuse to start without a JWT secret: tokens could neither be issued
+	// nor safely validated.
+	// (DISABLE_AUTH dev mode is exempt; login will simply fail there.)
+	if !jwtUtils.IsConfigured() {
+		if os.Getenv("DISABLE_AUTH") == "true" {
+			logrus.Warn("JWT_SECRET_KEY is not set - login/token endpoints will not work")
+		} else {
+			logrus.Fatal("JWT_SECRET_KEY must be set (environment or .env file)")
+		}
+	}
+
 	// Initialize database connection once
 	db, err := database.ConnectDatabase()
 	if err != nil {
@@ -44,9 +56,9 @@ func main() {
 
 	// Drop tables and seed database (ONLY in development mode)
 	env := os.Getenv("GO_ENV")
-	// Explicit safeguard: only run in development if explicitly set
-	// Production/empty defaults to safe mode
-	if (env == "development" || env == "dev") && env != "production" && env != "prod" {
+	// Only drop/seed when development mode is explicitly set; any other
+	// value, including empty, is treated as production-safe.
+	if env == "development" || env == "dev" {
 		logrus.Warning("⚠️  Running in DEVELOPMENT mode - dropping and seeding database")
 		logrus.Warning("⚠️  This will DELETE ALL DATA in the database")
 		if err := database.DropAllTablesAndSeed(); err != nil {
@@ -66,5 +78,7 @@ func main() {
 		port = "8080"
 	}
 
-	r.Run(":" + port)
+	if err := r.Run(":" + port); err != nil {
+		logrus.WithError(err).Fatal("HTTP server stopped")
+	}
 }

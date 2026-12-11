@@ -162,8 +162,8 @@ func TestJWTUtils(t *testing.T) {
 		assert.NotNil(t, claims)
 
 		// Check that the expiration time is in the future
-		assert.True(t, time.Unix(claims.ExpiresAt, 0).After(time.Now()))
-		assert.True(t, time.Unix(claims.IssuedAt, 0).Before(time.Now().Add(time.Second)))
+		assert.True(t, claims.ExpiresAt.After(time.Now()))
+		assert.True(t, claims.IssuedAt.Before(time.Now().Add(time.Second)))
 	})
 
 	t.Run("Token claims - should include all required fields", func(t *testing.T) {
@@ -188,8 +188,8 @@ func TestJWTUtils(t *testing.T) {
 		assert.Equal(t, role, claims.Role)
 
 		// Check standard claims
-		assert.NotZero(t, claims.ExpiresAt)
-		assert.NotZero(t, claims.IssuedAt)
+		assert.NotNil(t, claims.ExpiresAt)
+		assert.NotNil(t, claims.IssuedAt)
 		assert.Equal(t, "vet-go-api", claims.Issuer)
 		assert.Equal(t, email, claims.Subject)
 	})

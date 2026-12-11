@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
@@ -17,10 +18,15 @@ type UserClaims struct {
 	Role   string `json:"role"`
 }
 
-// ValidateTokenResponse represents the response from auth service token validation
+// ValidateTokenResponse mirrors the auth service's /auth/validate response,
+// which is wrapped in the shared success envelope:
+// {"status":"success","data":{"valid":true,"user_id":1,"email":"...","role":"..."}}
 type ValidateTokenResponse struct {
-	Valid  bool       `json:"valid"`
-	Claims UserClaims `json:"claims"`
+	Status string `json:"status"`
+	Data   struct {
+		Valid bool `json:"valid"`
+		UserClaims
+	} `json:"data"`
 }
 
 // ErrorResponse represents an error response
@@ -28,6 +34,10 @@ type ErrorResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
 }
+
+// authHTTPClient calls the auth service with a timeout so a slow or hung
+// auth service can't block requests indefinitely.
+var authHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
 // AuthMiddleware validates JWT tokens by calling the Auth Service
 func AuthMiddleware() gin.HandlerFunc {
@@ -76,7 +86,7 @@ func AuthMiddleware() gin.HandlerFunc {
 
 		req.Header.Set("Authorization", "Bearer "+token)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := authHTTPClient.Do(req)
 		if err != nil {
 			logrus.WithError(err).Error("Failed to validate token with auth service")
 			c.JSON(http.StatusInternalServerError, ErrorResponse{
@@ -110,7 +120,7 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		if !validateResp.Valid {
+		if !validateResp.Data.Valid {
 			c.JSON(http.StatusUnauthorized, ErrorResponse{
 				Success: false,
 				Message: "Invalid token",
@@ -120,9 +130,9 @@ func AuthMiddleware() gin.HandlerFunc {
 		}
 
 		// Set user information in context
-		c.Set("user_id", validateResp.Claims.UserID)
-		c.Set("user_email", validateResp.Claims.Email)
-		c.Set("user_role", validateResp.Claims.Role)
+		c.Set("user_id", validateResp.Data.UserID)
+		c.Set("user_email", validateResp.Data.Email)
+		c.Set("user_role", validateResp.Data.Role)
 
 		c.Next()
 	}

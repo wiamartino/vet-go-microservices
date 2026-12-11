@@ -3,6 +3,9 @@
 ## 🚀 Quick Start
 
 ```bash
+# One-time: provide secrets (JWT_SECRET_KEY, POSTGRES_PASSWORD), then edit .env
+cp .env.microservices.example .env
+
 # Start all services
 docker-compose -f docker-compose.microservices.yml up -d
 

@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"gorm.io/gorm/clause"
+
 	"go-vet/domain"
 	"go-vet/infrastructure/database"
 )
@@ -34,7 +36,7 @@ func (r *VeterinarianRepository) Create(veterinarian *domain.Veterinarian) error
 }
 
 func (r *VeterinarianRepository) Update(veterinarian *domain.Veterinarian) error {
-	return r.db.Save(&veterinarian).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(&veterinarian).Error
 }
 
 func (r *VeterinarianRepository) Delete(id uint) error {

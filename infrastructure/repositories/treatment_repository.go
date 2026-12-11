@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"gorm.io/gorm/clause"
+
 	"go-vet/domain"
 	"go-vet/infrastructure/database"
 )
@@ -34,7 +36,7 @@ func (r *TreatmentRepository) Create(treatment *domain.Treatment) error {
 }
 
 func (r *TreatmentRepository) Update(treatment *domain.Treatment) error {
-	if err := r.db.Save(treatment).Error; err != nil {
+	if err := r.db.Omit("CreatedAt", clause.Associations).Save(treatment).Error; err != nil {
 		return err
 	}
 	return nil

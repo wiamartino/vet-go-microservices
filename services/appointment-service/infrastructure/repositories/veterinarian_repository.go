@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"gorm.io/gorm/clause"
+
 	"github.com/vet-go/appointment-service/domain"
 	"github.com/vet-go/appointment-service/infrastructure/database"
 )
@@ -50,7 +52,7 @@ func (r *VeterinarianRepository) Create(vet *domain.Veterinarian) error {
 }
 
 func (r *VeterinarianRepository) Update(vet *domain.Veterinarian) error {
-	return r.db.Save(vet).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(vet).Error
 }
 
 func (r *VeterinarianRepository) Delete(id uint) error {

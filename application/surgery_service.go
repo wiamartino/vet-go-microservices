@@ -3,6 +3,7 @@ package application
 import (
 	"errors"
 	"go-vet/domain"
+	"go-vet/utils"
 	"time"
 )
 
@@ -36,11 +37,23 @@ func (s *SurgeryService) GetSurgeriesByStatus(status domain.SurgeryStatus) ([]do
 	return s.repo.FindByStatus(status)
 }
 
+// GetScheduledSurgeries returns surgeries scheduled on any day from startDate
+// through endDate, both inclusive. Only the calendar date of each argument is
+// used, so a surgery at 15:00 on endDate is included.
 func (s *SurgeryService) GetScheduledSurgeries(startDate, endDate time.Time) ([]domain.Surgery, error) {
-	if startDate.After(endDate) {
-		return nil, errors.New("start date must be before end date")
+	start := truncateToDay(startDate)
+	end := truncateToDay(endDate)
+	if start.After(end) {
+		return nil, utils.NewBadRequestError("start date must not be after end date")
 	}
-	return s.repo.FindScheduledSurgeries(startDate, endDate)
+	// The repository range is half-open [from, to): extend to the start of
+	// the day after endDate so the whole end day is included.
+	return s.repo.FindScheduledSurgeries(start, end.AddDate(0, 0, 1))
+}
+
+func truncateToDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 }
 
 func (s *SurgeryService) CreateSurgery(surgery *domain.Surgery) error {
@@ -82,10 +95,10 @@ func (s *SurgeryService) UpdateSurgery(surgery *domain.Surgery) error {
 func (s *SurgeryService) StartSurgery(id uint) error {
 	surgery, err := s.repo.FindByID(id)
 	if err != nil {
-		return errors.New("surgery not found")
+		return utils.NewNotFoundError("Surgery")
 	}
 	if surgery.Status != domain.SurgeryStatusScheduled {
-		return errors.New("surgery must be in scheduled status to start")
+		return utils.NewConflictError("surgery must be in scheduled status to start")
 	}
 	surgery.Status = domain.SurgeryStatusInProgress
 	surgery.UpdatedAt = time.Now()
@@ -95,7 +108,12 @@ func (s *SurgeryService) StartSurgery(id uint) error {
 func (s *SurgeryService) CompleteSurgery(id uint, postOpNotes string, complications string) error {
 	surgery, err := s.repo.FindByID(id)
 	if err != nil {
-		return errors.New("surgery not found")
+		return utils.NewNotFoundError("Surgery")
+	}
+	// Only a scheduled or in-progress surgery can be completed; a cancelled
+	// or already-completed one must not be (re)marked as performed.
+	if surgery.Status != domain.SurgeryStatusScheduled && surgery.Status != domain.SurgeryStatusInProgress {
+		return utils.NewConflictError("only scheduled or in-progress surgeries can be completed")
 	}
 	now := time.Now()
 	surgery.Status = domain.SurgeryStatusCompleted
@@ -109,10 +127,13 @@ func (s *SurgeryService) CompleteSurgery(id uint, postOpNotes string, complicati
 func (s *SurgeryService) CancelSurgery(id uint) error {
 	surgery, err := s.repo.FindByID(id)
 	if err != nil {
-		return errors.New("surgery not found")
+		return utils.NewNotFoundError("Surgery")
 	}
 	if surgery.Status == domain.SurgeryStatusCompleted {
-		return errors.New("cannot cancel completed surgery")
+		return utils.NewConflictError("cannot cancel completed surgery")
+	}
+	if surgery.Status == domain.SurgeryStatusCancelled {
+		return utils.NewConflictError("surgery is already cancelled")
 	}
 	surgery.Status = domain.SurgeryStatusCancelled
 	surgery.UpdatedAt = time.Now()

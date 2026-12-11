@@ -4,166 +4,129 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
-	"github.com/golang-jwt/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/joho/godotenv"
 	"github.com/sirupsen/logrus"
 )
 
+const (
+	defaultIssuer  = "vet-go-api"
+	defaultTimeout = 24 * time.Hour
+)
+
+// ErrSecretNotConfigured is returned when JWT_SECRET_KEY is not set.
+// Both token generation and validation fail closed in that case.
+var ErrSecretNotConfigured = errors.New("JWT_SECRET_KEY must be set in environment")
+
+type jwtConfig struct {
+	key     []byte
+	issuer  string
+	timeout time.Duration
+}
+
 var (
-	jwtKey        []byte
-	jwtIssuer     string
-	jwtTimeout    time.Duration
-	once          sync.Once
-	mu            sync.RWMutex
-	isInitialized bool
+	mu     sync.RWMutex
+	cfg    *jwtConfig
+	envMux sync.Once
 )
 
 type Claims struct {
 	UserID uint   `json:"user_id"`
 	Email  string `json:"email"`
 	Role   string `json:"role"`
-	jwt.StandardClaims
+	jwt.RegisteredClaims
 }
 
-func init() {
-	// Try to initialize, but don't fail if JWT_SECRET_KEY is not set
-	// This allows tests to run without having to set environment variables globally
-	initializeJWT()
-}
-
-func initializeJWT() {
-	once.Do(func() {
-		loadJWTConfig()
+// loadDotEnv loads a .env file once, if present.
+func loadDotEnv() {
+	envMux.Do(func() {
+		if err := godotenv.Load(); err != nil {
+			logrus.Debug("No .env file loaded for JWT configuration")
+		}
 	})
 }
 
-// loadJWTConfig loads JWT configuration from environment variables
-// This is separated from initializeJWT to allow testing
-func loadJWTConfig() {
-	// Load environment variables
-	err := godotenv.Load()
-	if err != nil {
-		logrus.Warning("Error loading .env file, using default values")
+// readConfigFromEnv builds the JWT configuration from environment variables.
+// It returns nil if JWT_SECRET_KEY is not set.
+func readConfigFromEnv() *jwtConfig {
+	secret := os.Getenv("JWT_SECRET_KEY")
+	if secret == "" {
+		return nil
 	}
 
-	// Get JWT secret key
-	jwtSecretKey := os.Getenv("JWT_SECRET_KEY")
-	if jwtSecretKey == "" {
-		// Don't fail immediately - allow lazy initialization when key is set
-		mu.Lock()
-		isInitialized = false
-		mu.Unlock()
-		return
+	issuer := os.Getenv("JWT_ISSUER")
+	if issuer == "" {
+		issuer = defaultIssuer
 	}
+
+	timeout := defaultTimeout
+	if v := os.Getenv("JWT_TIMEOUT_HOURS"); v != "" {
+		if hours, err := strconv.Atoi(v); err == nil && hours > 0 {
+			timeout = time.Duration(hours) * time.Hour
+		} else {
+			logrus.Warning("Invalid JWT_TIMEOUT_HOURS, using default: 24 hours")
+		}
+	}
+
+	return &jwtConfig{key: []byte(secret), issuer: issuer, timeout: timeout}
+}
+
+// getConfig returns the JWT configuration, loading it lazily on first use.
+// Once a secret has been found it is cached; until then every call re-reads
+// the environment so a key set after package init is still picked up.
+func getConfig() (*jwtConfig, error) {
+	mu.RLock()
+	c := cfg
+	mu.RUnlock()
+	if c != nil {
+		return c, nil
+	}
+
+	loadDotEnv()
 
 	mu.Lock()
 	defer mu.Unlock()
-
-	jwtKey = []byte(jwtSecretKey)
-	isInitialized = true
-
-	// Get JWT issuer (optional)
-	jwtIssuer = os.Getenv("JWT_ISSUER")
-	if jwtIssuer == "" {
-		jwtIssuer = "vet-go-api"
-		logrus.Info("JWT_ISSUER not set, using default: ", jwtIssuer)
+	if cfg == nil {
+		cfg = readConfigFromEnv()
 	}
-
-	// Get JWT timeout (optional)
-	jwtTimeoutStr := os.Getenv("JWT_TIMEOUT_HOURS")
-	if jwtTimeoutStr == "" {
-		jwtTimeout = 24 * time.Hour // Default to 24 hours
-		logrus.Info("JWT_TIMEOUT_HOURS not set, using default: 24 hours")
-	} else {
-		var timeoutHours int
-		_, err := fmt.Sscanf(jwtTimeoutStr, "%d", &timeoutHours)
-		if err != nil {
-			jwtTimeout = 24 * time.Hour
-			logrus.Warning("Invalid JWT_TIMEOUT_HOURS, using default: 24 hours")
-		} else {
-			jwtTimeout = time.Duration(timeoutHours) * time.Hour
-		}
+	if cfg == nil {
+		return nil, ErrSecretNotConfigured
 	}
+	return cfg, nil
+}
+
+// IsConfigured reports whether a JWT signing secret is available.
+func IsConfigured() bool {
+	_, err := getConfig()
+	return err == nil
 }
 
 // GenerateToken creates a new JWT token for a user
 func GenerateToken(userID uint, email string, role string) (string, error) {
-	// Ensure JWT is initialized
-	initializeJWT()
-
-	// Get all config values under a single read lock
-	mu.RLock()
-	key := jwtKey
-	issuer := jwtIssuer
-	timeout := jwtTimeout
-	initialized := isInitialized
-	mu.RUnlock()
-
-	// If not initialized, try one more time with write lock
-	if !initialized {
-		mu.Lock()
-		// Check again after acquiring write lock
-		if !isInitialized {
-			jwtSecretKey := os.Getenv("JWT_SECRET_KEY")
-			if jwtSecretKey != "" {
-				jwtKey = []byte(jwtSecretKey)
-
-				jwtIssuer = os.Getenv("JWT_ISSUER")
-				if jwtIssuer == "" {
-					jwtIssuer = "vet-go-api"
-				}
-
-				jwtTimeoutStr := os.Getenv("JWT_TIMEOUT_HOURS")
-				if jwtTimeoutStr == "" {
-					jwtTimeout = 24 * time.Hour
-				} else {
-					var timeoutHours int
-					_, err := fmt.Sscanf(jwtTimeoutStr, "%d", &timeoutHours)
-					if err != nil {
-						jwtTimeout = 24 * time.Hour
-					} else {
-						jwtTimeout = time.Duration(timeoutHours) * time.Hour
-					}
-				}
-
-				isInitialized = true
-				key = jwtKey
-				issuer = jwtIssuer
-				timeout = jwtTimeout
-			}
-		} else {
-			// Another goroutine initialized it
-			key = jwtKey
-			issuer = jwtIssuer
-			timeout = jwtTimeout
-		}
-		mu.Unlock()
+	c, err := getConfig()
+	if err != nil {
+		return "", err
 	}
 
-	// Fail if JWT key is not initialized
-	if len(key) == 0 {
-		return "", errors.New("JWT_SECRET_KEY must be set in environment")
-	}
-
-	expirationTime := time.Now().Add(timeout)
-
+	now := time.Now()
 	claims := &Claims{
 		UserID: userID,
 		Email:  email,
 		Role:   role,
-		StandardClaims: jwt.StandardClaims{
-			ExpiresAt: expirationTime.Unix(),
-			IssuedAt:  time.Now().Unix(),
-			Issuer:    issuer,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(now.Add(c.timeout)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			Issuer:    c.issuer,
 			Subject:   email,
 		},
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	tokenString, err := token.SignedString(key)
+	tokenString, err := token.SignedString(c.key)
 	if err != nil {
 		return "", fmt.Errorf("failed to sign token: %w", err)
 	}
@@ -171,32 +134,29 @@ func GenerateToken(userID uint, email string, role string) (string, error) {
 	return tokenString, nil
 }
 
-// ValidateToken validates a JWT token and returns the claims
+// ValidateToken validates a JWT token and returns the claims.
+// It fails closed: if no secret is configured, every token is rejected.
 func ValidateToken(tokenString string) (*Claims, error) {
+	c, err := getConfig()
+	if err != nil {
+		return nil, err
+	}
+
 	claims := &Claims{}
-
-	mu.RLock()
-	key := jwtKey
-	mu.RUnlock()
-
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
-		// Validate the signing method
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return key, nil
-	})
-
+	token, err := jwt.ParseWithClaims(tokenString, claims,
+		func(*jwt.Token) (interface{}, error) { return c.key, nil },
+		// Only accept the algorithm we sign with (rejects "none", RS*, HS384...).
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		// Reject tokens without "exp" rather than treating them as never expiring.
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuer(c.issuer),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("invalid token: %w", err)
 	}
-
 	if !token.Valid {
 		return nil, errors.New("invalid token")
 	}
-
-	// Note: Expiration is already validated by jwt.ParseWithClaims
-	// The library automatically checks ExpiresAt and returns an error if expired
 
 	return claims, nil
 }

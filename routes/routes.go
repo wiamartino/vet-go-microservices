@@ -9,7 +9,6 @@ import (
 	"go-vet/infrastructure/repositories"
 	"go-vet/middlewares"
 
-	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
 	swaggerFiles "github.com/swaggo/files"
@@ -24,15 +23,8 @@ func SetupRouter(db *database.DB) *gin.Engine {
 		panic("Database connection is required!")
 	}
 
-	// CORS
-	config := cors.DefaultConfig()
-	config.AllowOrigins = []string{"*"}
-	config.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization"}
-	config.AllowCredentials = true
-	config.ExposeHeaders = []string{"Content-Length"}
-	config.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
-
-	r.Use(cors.New(config))
+	// CORS (origins from CORS_ORIGINS; see middlewares.CORSConfig)
+	r.Use(middlewares.CORSMiddleware())
 	r.Use(middlewares.MetricsMiddleware())
 
 	// Swagger documentation route

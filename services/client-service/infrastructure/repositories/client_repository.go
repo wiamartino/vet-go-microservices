@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"gorm.io/gorm/clause"
+
 	"github.com/vet-go/client-service/domain"
 	"github.com/vet-go/client-service/infrastructure/database"
 )
@@ -49,7 +51,7 @@ func (r *ClientRepository) Create(client *domain.Client) error {
 
 // Update updates a client
 func (r *ClientRepository) Update(client *domain.Client) error {
-	return r.db.Save(client).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(client).Error
 }
 
 // Delete deletes a client

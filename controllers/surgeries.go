@@ -100,7 +100,7 @@ func (c *SurgeryController) GetScheduledSurgeries(ctx *gin.Context) {
 
 	surgeries, err := c.service.GetScheduledSurgeries(startDate, endDate)
 	if err != nil {
-		utils.RespondWithError(ctx, http.StatusInternalServerError, err.Error())
+		utils.RespondWithAppError(ctx, utils.AsAppError(err))
 		return
 	}
 
@@ -152,7 +152,7 @@ func (c *SurgeryController) StartSurgery(ctx *gin.Context) {
 	}
 
 	if err := c.service.StartSurgery(uint(id)); err != nil {
-		utils.RespondWithError(ctx, http.StatusInternalServerError, err.Error())
+		utils.RespondWithAppError(ctx, utils.AsAppError(err))
 		return
 	}
 
@@ -177,7 +177,7 @@ func (c *SurgeryController) CompleteSurgery(ctx *gin.Context) {
 	}
 
 	if err := c.service.CompleteSurgery(uint(id), body.PostOpNotes, body.Complications); err != nil {
-		utils.RespondWithError(ctx, http.StatusInternalServerError, err.Error())
+		utils.RespondWithAppError(ctx, utils.AsAppError(err))
 		return
 	}
 
@@ -192,7 +192,7 @@ func (c *SurgeryController) CancelSurgery(ctx *gin.Context) {
 	}
 
 	if err := c.service.CancelSurgery(uint(id)); err != nil {
-		utils.RespondWithError(ctx, http.StatusInternalServerError, err.Error())
+		utils.RespondWithAppError(ctx, utils.AsAppError(err))
 		return
 	}
 

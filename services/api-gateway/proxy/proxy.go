@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -16,6 +18,14 @@ import (
 type ServiceProxy struct {
 	serviceURL     string
 	circuitBreaker *gobreaker.CircuitBreaker
+	client         *http.Client
+}
+
+// proxiedResponse is a fully-read backend response.
+type proxiedResponse struct {
+	status int
+	header http.Header
+	body   []byte
 }
 
 // NewServiceProxy creates a new service proxy with circuit breaker
@@ -37,27 +47,56 @@ func NewServiceProxy(serviceName, serviceURL string) *ServiceProxy {
 	return &ServiceProxy{
 		serviceURL:     serviceURL,
 		circuitBreaker: gobreaker.NewCircuitBreaker(settings),
+		client: &http.Client{
+			Timeout: time.Second * 30,
+			// Pass redirects through to the caller instead of following them
+			// here, as a transparent reverse proxy should.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 
-// ProxyRequest forwards the request to the backend service
+// ProxyRequest forwards the request to the backend service. It is the only
+// place that writes the response, so exactly one response is always sent.
 func (sp *ServiceProxy) ProxyRequest(c *gin.Context) {
-	// Execute request through circuit breaker
-	_, err := sp.circuitBreaker.Execute(func() (interface{}, error) {
-		return nil, sp.forwardRequest(c)
+	result, err := sp.circuitBreaker.Execute(func() (interface{}, error) {
+		return sp.forwardRequest(c)
 	})
 
 	if err != nil {
-		logrus.WithError(err).Error("Circuit breaker error")
-		c.JSON(http.StatusServiceUnavailable, gin.H{
+		if errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
+			logrus.WithError(err).Warn("Circuit breaker rejected request")
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"success": false,
+				"message": "Service temporarily unavailable",
+			})
+			return
+		}
+		logrus.WithError(err).Error("Proxy request failed")
+		c.JSON(http.StatusBadGateway, gin.H{
 			"success": false,
-			"message": "Service temporarily unavailable",
-			"error":   err.Error(),
+			"message": "Failed to reach backend service",
 		})
+		return
 	}
+
+	resp := result.(*proxiedResponse)
+	for key, values := range resp.header {
+		if isHopByHopHeader(key) || strings.EqualFold(key, "Content-Length") {
+			continue
+		}
+		for _, value := range values {
+			c.Writer.Header().Add(key, value)
+		}
+	}
+	c.Data(resp.status, resp.header.Get("Content-Type"), resp.body)
 }
 
-func (sp *ServiceProxy) forwardRequest(c *gin.Context) error {
+// forwardRequest sends the request to the backend and reads the full
+// response. It never writes to c; errors are reported to the caller.
+func (sp *ServiceProxy) forwardRequest(c *gin.Context) (*proxiedResponse, error) {
 	// Build target URL
 	targetURL := sp.serviceURL + c.Request.URL.Path
 	if c.Request.URL.RawQuery != "" {
@@ -67,24 +106,21 @@ func (sp *ServiceProxy) forwardRequest(c *gin.Context) error {
 	// Read request body
 	var bodyBytes []byte
 	if c.Request.Body != nil {
-		bodyBytes, _ = io.ReadAll(c.Request.Body)
+		var err error
+		bodyBytes, err = io.ReadAll(c.Request.Body)
+		if err != nil {
+			return nil, fmt.Errorf("read request body: %w", err)
+		}
 		c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 	}
 
-	// Create new request
-	req, err := http.NewRequest(c.Request.Method, targetURL, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, targetURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		logrus.WithError(err).Error("Failed to create proxy request")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to create request",
-		})
-		return err
+		return nil, fmt.Errorf("create proxy request: %w", err)
 	}
 
 	// Copy headers
 	for key, values := range c.Request.Header {
-		// Skip hop-by-hop headers
 		if isHopByHopHeader(key) {
 			continue
 		}
@@ -98,46 +134,18 @@ func (sp *ServiceProxy) forwardRequest(c *gin.Context) error {
 	req.Header.Set("X-Forwarded-Proto", c.Request.Proto)
 	req.Header.Set("X-Forwarded-Host", c.Request.Host)
 
-	// Send request
-	client := &http.Client{
-		Timeout: time.Second * 30,
-	}
-
-	resp, err := client.Do(req)
+	resp, err := sp.client.Do(req)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to send proxy request")
-		c.JSON(http.StatusBadGateway, gin.H{
-			"success": false,
-			"message": "Failed to connect to backend service",
-		})
-		return err
+		return nil, fmt.Errorf("send proxy request: %w", err)
 	}
 	defer resp.Body.Close()
 
-	// Copy response headers
-	for key, values := range resp.Header {
-		if isHopByHopHeader(key) {
-			continue
-		}
-		for _, value := range values {
-			c.Header(key, value)
-		}
-	}
-
-	// Copy response body
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to read response body")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to read response",
-		})
-		return err
+		return nil, fmt.Errorf("read backend response: %w", err)
 	}
 
-	// Send response
-	c.Data(resp.StatusCode, resp.Header.Get("Content-Type"), body)
-	return nil
+	return &proxiedResponse{status: resp.StatusCode, header: resp.Header, body: body}, nil
 }
 
 // isHopByHopHeader checks if a header is hop-by-hop
