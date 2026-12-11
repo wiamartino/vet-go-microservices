@@ -30,7 +30,7 @@ func (ctrl *InvoiceController) CreateInvoice(c *gin.Context) {
 		return
 	}
 
-	createdInvoice, err := ctrl.service.CreateInvoice(invoice)
+	createdInvoice, err := ctrl.service.CreateInvoice(invoice, c.GetHeader("Authorization"))
 	if err != nil {
 		logrus.WithError(err).Error("Failed to create invoice")
 		c.JSON(http.StatusInternalServerError, gin.H{

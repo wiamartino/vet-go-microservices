@@ -37,6 +37,12 @@ func (s *UserService) Register(user domain.User) error {
 	}
 
 	user.Password = string(hashedPassword)
+	// Never trust client-supplied identity or privilege fields on self-registration:
+	// public sign-ups always get the least-privileged role. Elevated roles must be
+	// granted out of band (e.g. by an administrator or the seed data).
+	user.ID = 0
+	user.Role = "user"
+	user.LastLogin = time.Time{}
 	user.CreatedAt = time.Now()
 	user.UpdatedAt = time.Now()
 

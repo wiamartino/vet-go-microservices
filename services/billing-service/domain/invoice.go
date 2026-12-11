@@ -4,7 +4,7 @@ import "time"
 
 type Invoice struct {
 	ID            uint          `gorm:"primaryKey" json:"id"`
-	InvoiceNumber string        `gorm:"uniqueIndex;size:50" json:"invoice_number" binding:"required"`
+	InvoiceNumber string        `gorm:"uniqueIndex;size:50" json:"invoice_number" binding:"omitempty,max=50"` // generated when empty
 	ClientID      uint          `json:"client_id" binding:"required"`
 	PetID         uint          `json:"pet_id" binding:"required"`
 	AppointmentID *uint         `json:"appointment_id,omitempty"`

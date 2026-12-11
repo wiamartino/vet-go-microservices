@@ -6,6 +6,7 @@ import (
 	"go-vet/infrastructure/database"
 	"go-vet/routes"
 	"go-vet/utils"
+	jwtUtils "go-vet/utils/jwt"
 
 	_ "go-vet/docs" // Import generated docs
 
@@ -35,6 +36,17 @@ import (
 func main() {
 	// Initialize logging first
 	utils.SetupLogging()
+
+	// Refuse to start without a JWT secret: tokens could neither be issued
+	// nor safely validated.
+	// (DISABLE_AUTH dev mode is exempt; login will simply fail there.)
+	if !jwtUtils.IsConfigured() {
+		if os.Getenv("DISABLE_AUTH") == "true" {
+			logrus.Warn("JWT_SECRET_KEY is not set - login/token endpoints will not work")
+		} else {
+			logrus.Fatal("JWT_SECRET_KEY must be set (environment or .env file)")
+		}
+	}
 
 	// Initialize database connection once
 	db, err := database.ConnectDatabase()

@@ -9,6 +9,10 @@ import (
 
 // TestDatabaseConcurrentAccess validates concurrent database access
 func TestDatabaseConcurrentAccess(t *testing.T) {
+	if database.GetDB() == nil {
+		t.Skip("Database not initialized, skipping test")
+	}
+
 	const numGoroutines = 100
 
 	var wg sync.WaitGroup
