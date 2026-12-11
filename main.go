@@ -56,9 +56,9 @@ func main() {
 
 	// Drop tables and seed database (ONLY in development mode)
 	env := os.Getenv("GO_ENV")
-	// Explicit safeguard: only run in development if explicitly set
-	// Production/empty defaults to safe mode
-	if (env == "development" || env == "dev") && env != "production" && env != "prod" {
+	// Only drop/seed when development mode is explicitly set; any other
+	// value, including empty, is treated as production-safe.
+	if env == "development" || env == "dev" {
 		logrus.Warning("⚠️  Running in DEVELOPMENT mode - dropping and seeding database")
 		logrus.Warning("⚠️  This will DELETE ALL DATA in the database")
 		if err := database.DropAllTablesAndSeed(); err != nil {
@@ -78,5 +78,7 @@ func main() {
 		port = "8080"
 	}
 
-	r.Run(":" + port)
+	if err := r.Run(":" + port); err != nil {
+		logrus.WithError(err).Fatal("HTTP server stopped")
+	}
 }
