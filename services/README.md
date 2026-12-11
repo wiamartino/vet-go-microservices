@@ -33,6 +33,10 @@ Each service has its own PostgreSQL database:
 
 ### Running with Docker Compose
 
+Compose requires `JWT_SECRET_KEY` and `POSTGRES_PASSWORD`; there are no
+built-in defaults. Copy `.env.microservices.example` to `.env` in the
+repository root and fill them in (or export them in your shell).
+
 ```bash
 # Build and start all services
 docker-compose -f docker-compose.microservices.yml up --build

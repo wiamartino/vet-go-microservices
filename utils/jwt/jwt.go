@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golang-jwt/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/joho/godotenv"
 	"github.com/sirupsen/logrus"
 )
@@ -38,7 +38,7 @@ type Claims struct {
 	UserID uint   `json:"user_id"`
 	Email  string `json:"email"`
 	Role   string `json:"role"`
-	jwt.StandardClaims
+	jwt.RegisteredClaims
 }
 
 // loadDotEnv loads a .env file once, if present.
@@ -117,9 +117,9 @@ func GenerateToken(userID uint, email string, role string) (string, error) {
 		UserID: userID,
 		Email:  email,
 		Role:   role,
-		StandardClaims: jwt.StandardClaims{
-			ExpiresAt: now.Add(c.timeout).Unix(),
-			IssuedAt:  now.Unix(),
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(now.Add(c.timeout)),
+			IssuedAt:  jwt.NewNumericDate(now),
 			Issuer:    c.issuer,
 			Subject:   email,
 		},
@@ -143,29 +143,19 @@ func ValidateToken(tokenString string) (*Claims, error) {
 	}
 
 	claims := &Claims{}
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
-		// Only accept the HMAC algorithm we sign with.
-		if token.Method != jwt.SigningMethodHS256 {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return c.key, nil
-	})
+	token, err := jwt.ParseWithClaims(tokenString, claims,
+		func(*jwt.Token) (interface{}, error) { return c.key, nil },
+		// Only accept the algorithm we sign with (rejects "none", RS*, HS384...).
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		// Reject tokens without "exp" rather than treating them as never expiring.
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuer(c.issuer),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("invalid token: %w", err)
 	}
-
 	if !token.Valid {
 		return nil, errors.New("invalid token")
-	}
-
-	// jwt v3 treats a missing "exp" claim as valid; we never issue such
-	// tokens, so reject them rather than accept never-expiring credentials.
-	if claims.ExpiresAt == 0 {
-		return nil, errors.New("invalid token: missing expiration")
-	}
-
-	if claims.Issuer != c.issuer {
-		return nil, errors.New("invalid token: unexpected issuer")
 	}
 
 	return claims, nil

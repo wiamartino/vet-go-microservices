@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	jwtlib "github.com/golang-jwt/jwt"
+	jwtlib "github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -20,12 +20,13 @@ func signWith(t *testing.T, method jwtlib.SigningMethod, key interface{}, claims
 	return tok
 }
 
-func adminClaims(exp int64, issuer string) *jwtUtils.Claims {
+// adminClaims builds attacker-chosen admin claims; a nil exp omits "exp".
+func adminClaims(exp *jwtlib.NumericDate, issuer string) *jwtUtils.Claims {
 	return &jwtUtils.Claims{
 		UserID: 1,
 		Email:  "attacker@example.com",
 		Role:   "admin",
-		StandardClaims: jwtlib.StandardClaims{
+		RegisteredClaims: jwtlib.RegisteredClaims{
 			ExpiresAt: exp,
 			Issuer:    issuer,
 		},
@@ -33,7 +34,7 @@ func adminClaims(exp int64, issuer string) *jwtUtils.Claims {
 }
 
 func TestJWTRejectsForgedTokens(t *testing.T) {
-	validExp := time.Now().Add(time.Hour).Unix()
+	validExp := jwtlib.NewNumericDate(time.Now().Add(time.Hour))
 
 	t.Run("token signed with an empty key is rejected", func(t *testing.T) {
 		tok := signWith(t, jwtlib.SigningMethodHS256, []byte(""), adminClaims(validExp, "vet-go-api"))
@@ -42,7 +43,7 @@ func TestJWTRejectsForgedTokens(t *testing.T) {
 	})
 
 	t.Run("token without expiration is rejected even with the right key", func(t *testing.T) {
-		tok := signWith(t, jwtlib.SigningMethodHS256, []byte("test-secret-key-for-testing-only"), adminClaims(0, "vet-go-api"))
+		tok := signWith(t, jwtlib.SigningMethodHS256, []byte("test-secret-key-for-testing-only"), adminClaims(nil, "vet-go-api"))
 		_, err := jwtUtils.ValidateToken(tok)
 		assert.Error(t, err)
 	})

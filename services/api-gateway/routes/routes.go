@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 
 	"api-gateway/config"
@@ -20,12 +19,8 @@ func SetupRoutes(cfg *config.Config) *gin.Engine {
 	router.Use(middlewares.ErrorHandlerMiddleware())
 	router.Use(middlewares.LoggingMiddleware())
 
-	// CORS configuration
-	corsConfig := cors.DefaultConfig()
-	corsConfig.AllowAllOrigins = true
-	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization"}
-	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
-	router.Use(cors.New(corsConfig))
+	// CORS (origins from CORS_ORIGINS; see middlewares.CORSConfig)
+	router.Use(middlewares.CORSMiddleware())
 
 	// Health check endpoint
 	router.GET("/health", func(c *gin.Context) {

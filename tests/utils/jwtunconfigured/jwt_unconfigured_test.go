@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	jwtlib "github.com/golang-jwt/jwt"
+	jwtlib "github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -30,7 +30,7 @@ func TestJWTFailsClosedWithoutSecret(t *testing.T) {
 	t.Run("token forged with an empty key is rejected", func(t *testing.T) {
 		claims := &jwtUtils.Claims{
 			UserID: 1, Email: "attacker@example.com", Role: "admin",
-			StandardClaims: jwtlib.StandardClaims{ExpiresAt: time.Now().Add(time.Hour).Unix(), Issuer: "vet-go-api"},
+			RegisteredClaims: jwtlib.RegisteredClaims{ExpiresAt: jwtlib.NewNumericDate(time.Now().Add(time.Hour)), Issuer: "vet-go-api"},
 		}
 		tok, err := jwtlib.NewWithClaims(jwtlib.SigningMethodHS256, claims).SignedString([]byte(""))
 		require.NoError(t, err)
