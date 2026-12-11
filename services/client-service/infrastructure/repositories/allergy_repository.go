@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"gorm.io/gorm/clause"
+
 	"github.com/vet-go/client-service/domain"
 	"github.com/vet-go/client-service/infrastructure/database"
 )
@@ -58,7 +60,7 @@ func (r *AllergyRepository) Create(allergy *domain.Allergy) error {
 
 // Update updates an allergy
 func (r *AllergyRepository) Update(allergy *domain.Allergy) error {
-	return r.db.Save(allergy).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(allergy).Error
 }
 
 // Delete deletes an allergy

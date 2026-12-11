@@ -1,9 +1,22 @@
 package repositories
 
 import (
+	"gorm.io/gorm/clause"
+
 	"go-vet/domain"
 	"go-vet/infrastructure/database"
 )
+
+// severityRankDesc orders allergies from most to least severe. Severity is
+// stored as text, so a plain "severity DESC" would sort alphabetically
+// (severe, moderate, mild, fatal) and put fatal allergies last.
+const severityRankDesc = `CASE severity
+	WHEN 'fatal' THEN 4
+	WHEN 'severe' THEN 3
+	WHEN 'moderate' THEN 2
+	WHEN 'mild' THEN 1
+	ELSE 0
+END DESC`
 
 type allergyRepository struct {
 	db *database.DB
@@ -33,7 +46,7 @@ func (r *allergyRepository) FindByPetID(petID uint) ([]domain.Allergy, error) {
 
 func (r *allergyRepository) FindActiveByPetID(petID uint) ([]domain.Allergy, error) {
 	var allergies []domain.Allergy
-	err := r.db.Where("pet_id = ? AND is_active = ?", petID, true).Order("severity DESC, diagnosed_date DESC").Find(&allergies).Error
+	err := r.db.Where("pet_id = ? AND is_active = ?", petID, true).Order(severityRankDesc + ", diagnosed_date DESC").Find(&allergies).Error
 	return allergies, err
 }
 
@@ -48,7 +61,7 @@ func (r *allergyRepository) Create(allergy *domain.Allergy) error {
 }
 
 func (r *allergyRepository) Update(allergy *domain.Allergy) error {
-	return r.db.Save(allergy).Error
+	return r.db.Omit("CreatedAt", clause.Associations).Save(allergy).Error
 }
 
 func (r *allergyRepository) Delete(id uint) error {

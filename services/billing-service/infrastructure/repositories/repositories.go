@@ -1,9 +1,11 @@
 package repositories
 
 import (
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"billing-service/domain"
 	"billing-service/infrastructure/database"
@@ -87,11 +89,54 @@ func (r *InvoiceRepository) FindOverdue() ([]domain.Invoice, error) {
 	return invoices, nil
 }
 
-func (r *InvoiceRepository) Update(invoice domain.Invoice) (domain.Invoice, error) {
-	if err := r.db.Save(&invoice).Error; err != nil {
+func (r *InvoiceRepository) ApplyUpdate(id uint, mutate domain.InvoiceMutator) (domain.Invoice, error) {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		invoice, err := lockInvoice(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := tx.Preload("Items").Preload("Payments").First(&invoice, id).Error; err != nil {
+			return err
+		}
+
+		replaceItems, err := mutate(&invoice)
+		if err != nil {
+			return err
+		}
+
+		if replaceItems {
+			if err := tx.Where("invoice_id = ?", id).Delete(&domain.InvoiceItem{}).Error; err != nil {
+				return err
+			}
+			for i := range invoice.Items {
+				invoice.Items[i].ID = 0
+				invoice.Items[i].InvoiceID = id
+			}
+			if len(invoice.Items) > 0 {
+				if err := tx.Create(&invoice.Items).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		// Persist only the editable fields; derived ones are set by recalc.
+		if err := tx.Model(&domain.Invoice{ID: id}).
+			Select("due_date", "notes", "appointment_id", "total_amount").
+			Updates(map[string]interface{}{
+				"due_date":       invoice.DueDate,
+				"notes":          invoice.Notes,
+				"appointment_id": invoice.AppointmentID,
+				"total_amount":   domain.RoundMoney(invoice.TotalAmount),
+			}).Error; err != nil {
+			return err
+		}
+
+		return recalculateInvoice(tx, id)
+	})
+	if err != nil {
 		return domain.Invoice{}, err
 	}
-	return r.FindByID(invoice.ID)
+	return r.FindByID(id)
 }
 
 func (r *InvoiceRepository) Delete(id uint) error {
@@ -102,36 +147,64 @@ func (r *InvoiceRepository) UpdateStatus(id uint, status string) error {
 	return r.db.Model(&domain.Invoice{}).Where("id = ?", id).Update("status", status).Error
 }
 
-func (r *InvoiceRepository) CalculateBalance(id uint) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		var invoice domain.Invoice
-		if err := tx.Preload("Payments").First(&invoice, id).Error; err != nil {
-			return err
-		}
+// lockInvoice loads the invoice row with SELECT ... FOR UPDATE, serializing
+// concurrent changes to the same invoice until the transaction ends.
+func lockInvoice(tx *gorm.DB, id uint) (domain.Invoice, error) {
+	var invoice domain.Invoice
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Invoice{}, domain.ErrNotFound
+	}
+	return invoice, err
+}
 
-		paidAmount := 0.0
-		for _, payment := range invoice.Payments {
-			paidAmount += payment.Amount
-		}
+// sumPayments returns the total of an invoice's payments, optionally
+// excluding one payment.
+func sumPayments(tx *gorm.DB, invoiceID, excludePaymentID uint) (float64, error) {
+	var total float64
+	q := tx.Model(&domain.Payment{}).Where("invoice_id = ?", invoiceID)
+	if excludePaymentID != 0 {
+		q = q.Where("id <> ?", excludePaymentID)
+	}
+	err := q.Select("COALESCE(SUM(amount), 0)").Scan(&total).Error
+	return domain.RoundMoney(total), err
+}
 
-		balance := invoice.TotalAmount - paidAmount
+// recalculateInvoice recomputes paid amount, balance and status from the
+// invoice's payments. Must run inside the transaction that changed them.
+// A cancelled invoice stays cancelled.
+func recalculateInvoice(tx *gorm.DB, id uint) error {
+	var invoice domain.Invoice
+	if err := tx.First(&invoice, id).Error; err != nil {
+		return err
+	}
 
-		// Update status based on balance
-		status := "pending"
-		if balance <= 0 {
+	paid, err := sumPayments(tx, id, 0)
+	if err != nil {
+		return err
+	}
+	total := domain.RoundMoney(invoice.TotalAmount)
+	balance := domain.RoundMoney(total - paid)
+
+	status := invoice.Status
+	if status != "cancelled" {
+		switch {
+		case domain.ToCents(balance) <= 0:
 			status = "paid"
-		} else if paidAmount > 0 {
+		case domain.ToCents(paid) > 0:
 			status = "partial"
-		} else if time.Now().After(invoice.DueDate) {
+		case time.Now().After(invoice.DueDate):
 			status = "overdue"
+		default:
+			status = "pending"
 		}
+	}
 
-		return tx.Model(&invoice).Updates(map[string]interface{}{
-			"paid_amount": paidAmount,
-			"balance":     balance,
-			"status":      status,
-		}).Error
-	})
+	return tx.Model(&domain.Invoice{ID: id}).Updates(map[string]interface{}{
+		"paid_amount": paid,
+		"balance":     balance,
+		"status":      status,
+	}).Error
 }
 
 // PaymentRepository implementation
@@ -143,11 +216,60 @@ func NewPaymentRepository(db *database.DB) *PaymentRepository {
 	return &PaymentRepository{db: db}
 }
 
-func (r *PaymentRepository) Create(payment domain.Payment) (domain.Payment, error) {
-	if err := r.db.Create(&payment).Error; err != nil {
+func (r *PaymentRepository) CreateChecked(payment domain.Payment, guard domain.PaymentGuard) (domain.Payment, error) {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		invoice, err := lockInvoice(tx, payment.InvoiceID)
+		if err != nil {
+			return err
+		}
+		paid, err := sumPayments(tx, payment.InvoiceID, 0)
+		if err != nil {
+			return err
+		}
+		if err := guard(invoice, paid); err != nil {
+			return err
+		}
+		if err := tx.Omit("Invoice").Create(&payment).Error; err != nil {
+			return err
+		}
+		return recalculateInvoice(tx, payment.InvoiceID)
+	})
+	if err != nil {
 		return domain.Payment{}, err
 	}
 	return payment, nil
+}
+
+func (r *PaymentRepository) UpdateChecked(payment domain.Payment, guard domain.PaymentGuard) (domain.Payment, error) {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		invoice, err := lockInvoice(tx, payment.InvoiceID)
+		if err != nil {
+			return err
+		}
+		paidByOthers, err := sumPayments(tx, payment.InvoiceID, payment.ID)
+		if err != nil {
+			return err
+		}
+		if err := guard(invoice, paidByOthers); err != nil {
+			return err
+		}
+		if err := tx.Model(&domain.Payment{ID: payment.ID}).
+			Select("payment_date", "amount", "payment_method", "transaction_id", "notes").
+			Updates(map[string]interface{}{
+				"payment_date":   payment.PaymentDate,
+				"amount":         payment.Amount,
+				"payment_method": payment.PaymentMethod,
+				"transaction_id": payment.TransactionID,
+				"notes":          payment.Notes,
+			}).Error; err != nil {
+			return err
+		}
+		return recalculateInvoice(tx, payment.InvoiceID)
+	})
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	return r.FindByID(payment.ID)
 }
 
 func (r *PaymentRepository) FindByID(id uint) (domain.Payment, error) {
@@ -180,13 +302,23 @@ func (r *PaymentRepository) FindByInvoiceID(invoiceID uint) ([]domain.Payment, e
 	return payments, nil
 }
 
-func (r *PaymentRepository) Update(payment domain.Payment) (domain.Payment, error) {
-	if err := r.db.Save(&payment).Error; err != nil {
-		return domain.Payment{}, err
-	}
-	return r.FindByID(payment.ID)
-}
-
+// Delete removes a payment and recalculates its invoice in one transaction.
 func (r *PaymentRepository) Delete(id uint) error {
-	return r.db.Delete(&domain.Payment{}, id).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var payment domain.Payment
+		err := tx.First(&payment, id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := lockInvoice(tx, payment.InvoiceID); err != nil {
+			return err
+		}
+		if err := tx.Delete(&domain.Payment{}, id).Error; err != nil {
+			return err
+		}
+		return recalculateInvoice(tx, payment.InvoiceID)
+	})
 }

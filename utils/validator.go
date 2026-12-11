@@ -3,7 +3,9 @@ package utils
 import (
 	"net/mail"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Validator provides validation utilities
@@ -72,8 +74,8 @@ func (v *Validator) ValidateRequired(field, value string) bool {
 
 // ValidateMinLength validates minimum string length
 func (v *Validator) ValidateMinLength(field, value string, minLength int) bool {
-	if len(strings.TrimSpace(value)) < minLength {
-		v.AddError(field, field+" must be at least "+string(rune(minLength))+" characters")
+	if utf8.RuneCountInString(strings.TrimSpace(value)) < minLength {
+		v.AddError(field, field+" must be at least "+strconv.Itoa(minLength)+" characters")
 		return false
 	}
 	return true
@@ -81,8 +83,8 @@ func (v *Validator) ValidateMinLength(field, value string, minLength int) bool {
 
 // ValidateMaxLength validates maximum string length
 func (v *Validator) ValidateMaxLength(field, value string, maxLength int) bool {
-	if len(value) > maxLength {
-		v.AddError(field, field+" must not exceed "+string(rune(maxLength))+" characters")
+	if utf8.RuneCountInString(value) > maxLength {
+		v.AddError(field, field+" must not exceed "+strconv.Itoa(maxLength)+" characters")
 		return false
 	}
 	return true
@@ -90,17 +92,17 @@ func (v *Validator) ValidateMaxLength(field, value string, maxLength int) bool {
 
 // ValidateLengthRange validates string length is within range
 func (v *Validator) ValidateLengthRange(field, value string, minLength, maxLength int) bool {
-	length := len(strings.TrimSpace(value))
+	length := utf8.RuneCountInString(strings.TrimSpace(value))
 	if length == 0 {
 		v.AddError(field, field+" is required")
 		return false
 	}
 	if length < minLength {
-		v.AddError(field, field+" must be at least "+string(rune(minLength))+" characters")
+		v.AddError(field, field+" must be at least "+strconv.Itoa(minLength)+" characters")
 		return false
 	}
 	if length > maxLength {
-		v.AddError(field, field+" must not exceed "+string(rune(maxLength))+" characters")
+		v.AddError(field, field+" must not exceed "+strconv.Itoa(maxLength)+" characters")
 		return false
 	}
 	return true
@@ -144,7 +146,7 @@ func (v *Validator) ValidateInSlice(field, value string, validValues []string) b
 // ValidateMinValue validates numeric minimum value
 func (v *Validator) ValidateMinValue(field string, value float64, minValue float64) bool {
 	if value < minValue {
-		v.AddError(field, field+" must be at least "+string(rune(int(minValue))))
+		v.AddError(field, field+" must be at least "+strconv.FormatFloat(minValue, 'f', -1, 64))
 		return false
 	}
 	return true
@@ -153,7 +155,7 @@ func (v *Validator) ValidateMinValue(field string, value float64, minValue float
 // ValidateMaxValue validates numeric maximum value
 func (v *Validator) ValidateMaxValue(field string, value float64, maxValue float64) bool {
 	if value > maxValue {
-		v.AddError(field, field+" must not exceed "+string(rune(int(maxValue))))
+		v.AddError(field, field+" must not exceed "+strconv.FormatFloat(maxValue, 'f', -1, 64))
 		return false
 	}
 	return true

@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -32,11 +33,7 @@ func (ctrl *InvoiceController) CreateInvoice(c *gin.Context) {
 
 	createdInvoice, err := ctrl.service.CreateInvoice(invoice, c.GetHeader("Authorization"))
 	if err != nil {
-		logrus.WithError(err).Error("Failed to create invoice")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		respondError(c, err, "Failed to create invoice")
 		return
 	}
 
@@ -196,7 +193,7 @@ func (ctrl *InvoiceController) UpdateInvoice(c *gin.Context) {
 		return
 	}
 
-	var updates domain.Invoice
+	var updates domain.InvoiceUpdate
 	if err := c.ShouldBindJSON(&updates); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
@@ -207,11 +204,7 @@ func (ctrl *InvoiceController) UpdateInvoice(c *gin.Context) {
 
 	updatedInvoice, err := ctrl.service.UpdateInvoice(uint(id), updates)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to update invoice")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		respondError(c, err, "Failed to update invoice")
 		return
 	}
 
@@ -233,11 +226,7 @@ func (ctrl *InvoiceController) DeleteInvoice(c *gin.Context) {
 	}
 
 	if err := ctrl.service.DeleteInvoice(uint(id)); err != nil {
-		logrus.WithError(err).Error("Failed to delete invoice")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		respondError(c, err, "Failed to delete invoice")
 		return
 	}
 
@@ -259,11 +248,7 @@ func (ctrl *InvoiceController) CancelInvoice(c *gin.Context) {
 	}
 
 	if err := ctrl.service.CancelInvoice(uint(id)); err != nil {
-		logrus.WithError(err).Error("Failed to cancel invoice")
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		respondError(c, err, "Failed to cancel invoice")
 		return
 	}
 
@@ -299,11 +284,7 @@ func (ctrl *PaymentController) CreatePayment(c *gin.Context) {
 
 	createdPayment, err := ctrl.service.CreatePayment(payment)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to create payment")
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		respondError(c, err, "Failed to create payment")
 		return
 	}
 
@@ -409,11 +390,7 @@ func (ctrl *PaymentController) UpdatePayment(c *gin.Context) {
 
 	updatedPayment, err := ctrl.service.UpdatePayment(uint(id), updates)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to update payment")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		respondError(c, err, "Failed to update payment")
 		return
 	}
 
@@ -435,16 +412,31 @@ func (ctrl *PaymentController) DeletePayment(c *gin.Context) {
 	}
 
 	if err := ctrl.service.DeletePayment(uint(id)); err != nil {
-		logrus.WithError(err).Error("Failed to delete payment")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		respondError(c, err, "Failed to delete payment")
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "Payment deleted successfully",
+	})
+}
+
+// respondError writes err as a JSON error response. Business-rule errors
+// (application.ServiceError) keep their status and message; anything else
+// is logged and reported as a generic 500 without internal details.
+func respondError(c *gin.Context, err error, logMsg string) {
+	var svcErr *application.ServiceError
+	if errors.As(err, &svcErr) {
+		c.JSON(svcErr.Status, gin.H{
+			"success": false,
+			"message": svcErr.Message,
+		})
+		return
+	}
+	logrus.WithError(err).Error(logMsg)
+	c.JSON(http.StatusInternalServerError, gin.H{
+		"success": false,
+		"message": "Internal server error",
 	})
 }
