@@ -20,10 +20,15 @@ type UserClaims struct {
 	Role   string `json:"role"`
 }
 
-// ValidateTokenResponse represents the response from auth service token validation
+// ValidateTokenResponse mirrors the auth service's /auth/validate response,
+// which is wrapped in the shared success envelope:
+// {"status":"success","data":{"valid":true,"user_id":1,"email":"...","role":"..."}}
 type ValidateTokenResponse struct {
-	Valid  bool       `json:"valid"`
-	Claims UserClaims `json:"claims"`
+	Status string `json:"status"`
+	Data   struct {
+		Valid bool `json:"valid"`
+		UserClaims
+	} `json:"data"`
 }
 
 // AuthMiddleware validates JWT tokens by calling the Auth Service
@@ -91,16 +96,16 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		if !validateResp.Valid {
+		if !validateResp.Data.Valid {
 			response.RespondWithAppError(c, sharedErrors.NewUnauthorizedError("Invalid token"))
 			c.Abort()
 			return
 		}
 
 		// Set user information in context
-		c.Set("user_id", validateResp.Claims.UserID)
-		c.Set("user_email", validateResp.Claims.Email)
-		c.Set("user_role", validateResp.Claims.Role)
+		c.Set("user_id", validateResp.Data.UserID)
+		c.Set("user_email", validateResp.Data.Email)
+		c.Set("user_role", validateResp.Data.Role)
 
 		c.Next()
 	}

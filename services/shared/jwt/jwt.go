@@ -2,6 +2,7 @@ package jwt
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"time"
@@ -63,6 +64,10 @@ func ValidateToken(tokenString string) (*Claims, error) {
 
 	claims := &Claims{}
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
+		// Only accept the HMAC algorithm we sign with.
+		if token.Method != jwt.SigningMethodHS256 {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
 		return []byte(secretKey), nil
 	})
 
@@ -72,6 +77,11 @@ func ValidateToken(tokenString string) (*Claims, error) {
 
 	if !token.Valid {
 		return nil, errors.New("invalid token")
+	}
+
+	// jwt v3 treats a missing "exp" claim as valid; never accept such tokens.
+	if claims.ExpiresAt == 0 {
+		return nil, errors.New("invalid token: missing expiration")
 	}
 
 	return claims, nil

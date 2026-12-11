@@ -34,6 +34,31 @@ func TestUserService(t *testing.T) {
 		mockRepo.AssertExpectations(t)
 	})
 
+	t.Run("Register - should ignore client-supplied role and ID (no privilege escalation)", func(t *testing.T) {
+		// Arrange
+		mockRepo := new(mocks.MockUserRepository)
+		service := application.NewUserService(mockRepo)
+
+		user := domain.User{
+			ID:       42,
+			Email:    "eve@example.com",
+			Password: "password123",
+			Name:     "Eve",
+			Role:     "admin",
+		}
+
+		mockRepo.On("Create", mock.MatchedBy(func(u domain.User) bool {
+			return u.Role == "user" && u.ID == 0 && u.Password != "password123"
+		})).Return(nil)
+
+		// Act
+		err := service.Register(user)
+
+		// Assert
+		assert.NoError(t, err)
+		mockRepo.AssertExpectations(t)
+	})
+
 	t.Run("Register - should return error for invalid email", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(mocks.MockUserRepository)

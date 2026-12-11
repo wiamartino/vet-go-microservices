@@ -151,22 +151,20 @@ func DropAllTablesAndSeed() error {
 		return fmt.Errorf("failed to read seed file: %w", err)
 	}
 
-	// Disable foreign key checks temporarily for seeding
-	if err := dbInstance.Exec("SET session_replication_role = 'replica';").Error; err != nil {
-		return fmt.Errorf("failed to disable foreign key checks: %w", err)
-	}
-
-	// Execute seed file
-	if err := dbInstance.Exec(string(seedFile)).Error; err != nil {
-		// Re-enable foreign key checks before returning error
-		dbInstance.Exec("SET session_replication_role = 'origin';")
-		return fmt.Errorf("failed to execute seed file: %w", err)
-	}
-
-	// Re-enable foreign key checks
-	if err := dbInstance.Exec("SET session_replication_role = 'origin';").Error; err != nil {
-		return fmt.Errorf("failed to re-enable foreign key checks: %w", err)
-	}
-
-	return nil
+	// Run the seed inside a single transaction. A transaction pins one pooled
+	// connection, so SET LOCAL (which lasts until COMMIT/ROLLBACK) is
+	// guaranteed to apply to the seed statements. Running separate Exec calls
+	// on the pool could put the SET and the seed on different connections.
+	// Any failure rolls back the whole seed.
+	return dbInstance.Transaction(func(tx *gorm.DB) error {
+		// Disable foreign key triggers for this transaction only
+		// (requires superuser or replication privileges).
+		if err := tx.Exec("SET LOCAL session_replication_role = 'replica';").Error; err != nil {
+			return fmt.Errorf("failed to disable foreign key checks: %w", err)
+		}
+		if err := tx.Exec(string(seedFile)).Error; err != nil {
+			return fmt.Errorf("failed to execute seed file: %w", err)
+		}
+		return nil
+	})
 }

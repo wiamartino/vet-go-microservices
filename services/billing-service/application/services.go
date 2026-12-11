@@ -32,14 +32,17 @@ func NewInvoiceService(repo domain.InvoiceRepository, paymentRepo domain.Payment
 	}
 }
 
-func (s *InvoiceService) CreateInvoice(invoice domain.Invoice) (domain.Invoice, error) {
+// CreateInvoice creates an invoice after validating the client and pet with
+// the client service. authHeader is the caller's Authorization header; it is
+// forwarded because the client service's endpoints require authentication.
+func (s *InvoiceService) CreateInvoice(invoice domain.Invoice, authHeader string) (domain.Invoice, error) {
 	// Validate client exists
-	if err := s.validateClient(invoice.ClientID); err != nil {
+	if err := s.validateClient(invoice.ClientID, authHeader); err != nil {
 		return domain.Invoice{}, err
 	}
 
 	// Validate pet exists and belongs to client
-	if err := s.validatePet(invoice.PetID, invoice.ClientID); err != nil {
+	if err := s.validatePet(invoice.PetID, invoice.ClientID, authHeader); err != nil {
 		return domain.Invoice{}, err
 	}
 
@@ -137,9 +140,25 @@ func (s *InvoiceService) generateInvoiceNumber() string {
 	return fmt.Sprintf("INV-%d-%d", time.Now().Unix(), time.Now().Nanosecond())
 }
 
-func (s *InvoiceService) validateClient(clientID uint) error {
+// serviceHTTPClient is used for calls to other services; unlike
+// http.DefaultClient it has a timeout so a slow dependency can't hang requests.
+var serviceHTTPClient = &http.Client{Timeout: 10 * time.Second}
+
+// getFromClientService performs an authenticated GET against the client service.
+func (s *InvoiceService) getFromClientService(url, authHeader string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if authHeader != "" {
+		req.Header.Set("Authorization", authHeader)
+	}
+	return serviceHTTPClient.Do(req)
+}
+
+func (s *InvoiceService) validateClient(clientID uint, authHeader string) error {
 	url := fmt.Sprintf("%s/api/v1/clients/%d", s.clientServiceURL, clientID)
-	resp, err := http.Get(url)
+	resp, err := s.getFromClientService(url, authHeader)
 	if err != nil {
 		logrus.WithError(err).Error("Failed to validate client")
 		return errors.New("failed to validate client")
@@ -153,9 +172,9 @@ func (s *InvoiceService) validateClient(clientID uint) error {
 	return nil
 }
 
-func (s *InvoiceService) validatePet(petID, clientID uint) error {
+func (s *InvoiceService) validatePet(petID, clientID uint, authHeader string) error {
 	url := fmt.Sprintf("%s/api/v1/pets/%d", s.clientServiceURL, petID)
-	resp, err := http.Get(url)
+	resp, err := s.getFromClientService(url, authHeader)
 	if err != nil {
 		logrus.WithError(err).Error("Failed to validate pet")
 		return errors.New("failed to validate pet")
