@@ -20,7 +20,7 @@ func MetricsMiddleware() gin.HandlerFunc {
 
 		latency := time.Since(start)
 		reqCount := atomic.AddInt64(&totalRequests, 1)
-		errCount := totalErrors
+		var errCount int64
 		if c.Writer.Status() >= http.StatusBadRequest {
 			errCount = atomic.AddInt64(&totalErrors, 1)
 		} else {

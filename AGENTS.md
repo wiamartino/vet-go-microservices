@@ -293,6 +293,7 @@ See `.env.test.example` for test configuration. Key variables:
 - `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT` - Database config
 - `JWT_SECRET_KEY`, `JWT_ISSUER`, `JWT_TIMEOUT_HOURS` - JWT config
 - `SERVER_PORT`, `SERVER_HOST`, `ENVIRONMENT` - Server config
+- `CORS_ORIGINS` - Comma-separated allowed browser origins (empty or `*` = any origin, no credentials)
 - `DISABLE_AUTH=true` - Disable auth (DEV ONLY, dangerous)
 - `GO_ENV=development` - Enables DB drop/seed on startup
 
