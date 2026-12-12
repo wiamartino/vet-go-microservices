@@ -12,6 +12,7 @@ import (
 	"github.com/vet-go/medical-service/infrastructure/database"
 	"github.com/vet-go/medical-service/infrastructure/repositories"
 	"github.com/vet-go/medical-service/routes"
+	"github.com/vet-go/shared/events"
 	sharedLogging "github.com/vet-go/shared/logging"
 )
 
@@ -43,12 +44,15 @@ func main() {
 	refs := application.NewHTTPReferences(clientServiceURL, appointmentServiceURL)
 
 	recordRepo := repositories.NewMedicalRecordRepository(db)
+	recordService := application.NewMedicalRecordService(recordRepo, refs)
 	router := routes.SetupRouter(routes.Controllers{
-		MedicalRecords: controllers.NewMedicalRecordController(application.NewMedicalRecordService(recordRepo, refs)),
+		MedicalRecords: controllers.NewMedicalRecordController(recordService),
 		Treatments:     controllers.NewTreatmentController(application.NewTreatmentService(repositories.NewTreatmentRepository(db), recordRepo)),
 		Medications:    controllers.NewMedicationController(application.NewMedicationService(repositories.NewMedicationRepository(db), recordRepo)),
 		Vaccinations:   controllers.NewVaccinationController(application.NewVaccinationService(repositories.NewVaccinationRepository(db), recordRepo, refs)),
 		Surgeries:      controllers.NewSurgeryController(application.NewSurgeryService(repositories.NewSurgeryRepository(db), recordRepo, refs)),
+	}, map[string]events.HandlerFunc{
+		events.PetDeleted: recordService.HandlePetDeleted,
 	})
 
 	port := os.Getenv("SERVER_PORT")

@@ -65,6 +65,44 @@ veterinarian with appointments and an invoice with payments can't be deleted
 deletes its treatments and medications and unlinks its vaccinations and
 surgeries.
 
+## Events
+
+Deletions that other services must follow are announced with events
+(`services/shared/events`). Today there is one: `pet.deleted`, published by
+client-service.
+
+**Deleting a pet.** client-service first asks billing-service whether any of
+the pet's invoices has payments; if so it refuses with 409, because payment
+history must be kept (and with 502 if billing can't be asked). Otherwise it
+deletes the pet and its allergies and, in the same database transaction,
+stores one `pet.deleted` message per subscriber in its `outbox_messages`
+table. The response is 204 at once; the subscribers then delete what they
+hold for the pet:
+
+| Subscriber | Deletes |
+|---|---|
+| appointment-service | the pet's appointments |
+| medical-service | its medical records, treatments, medications, vaccinations and surgeries |
+| billing-service | its invoices without payments (with their items) |
+
+**Delivery.** A dispatcher in client-service sends each stored message to
+`POST /internal/events` on its subscriber, signed with a short-lived service
+token (role `service`), right after the deletion and then every few seconds,
+retrying failures with exponential back-off (1s, 2s, 4s ... up to 5 minutes)
+until the subscriber answers 2xx. Because the message is stored with the
+deletion, an event is never lost when a subscriber, or client-service
+itself, is down or restarts: the clean-up finishes once the subscriber is
+reachable. Delivery is at least once, so handlers are idempotent (deleting
+by pet ID twice is harmless). `/internal/events` accepts only service
+tokens (403 for users) and isn't routed by the gateway.
+
+Between the 204 and the subscribers' clean-up there is a short window (well
+under a second when every service is up) in which the pet's records are
+still listed. New records for the pet are refused from the moment it is
+deleted, because creating one checks the pet in client-service; only a
+create that passed that check just before the deletion could slip in after
+the clean-up.
+
 ## Error responses
 
 Services answer `{"status": "error", "message": ...}` (billing:
@@ -84,10 +122,9 @@ and upgraded by GORM migrations when each service starts.
 
 ## Known limitations
 
-- **No cross-service clean-up.** Deleting a pet leaves its appointments,
-  medical records and invoices in the other services. Fixing this needs
-  events between services (for example a "pet deleted" message) or
-  clean-up calls.
+- **Delivered events are kept.** `outbox_messages` rows stay in
+  client-service's database after delivery (one per subscriber per deleted
+  pet); nothing prunes them yet.
 - **No role-based authorization.** Any logged-in user can read or change
   any record; the role in the token isn't checked yet.
 - **Inconsistent success responses.** Billing wraps responses as

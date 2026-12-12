@@ -21,5 +21,7 @@ type PetRepository interface {
 	FindByClientID(clientID uint) ([]Pet, error)
 	Create(pet *Pet) error
 	Update(pet *Pet) error
-	Delete(id uint) error
+	// Delete deletes the pet and its allergies, and stores outbox in the
+	// same transaction.
+	Delete(id uint, outbox []OutboxMessage) error
 }

@@ -6,12 +6,14 @@ import (
 
 	"github.com/vet-go/appointment-service/controllers"
 	"github.com/vet-go/appointment-service/middlewares"
+	"github.com/vet-go/shared/events"
 )
 
 // SetupRouter configures all routes for the appointment service
 func SetupRouter(
 	appointmentCtrl *controllers.AppointmentController,
 	vetCtrl *controllers.VeterinarianController,
+	eventHandlers map[string]events.HandlerFunc,
 ) *gin.Engine {
 	router := gin.Default()
 
@@ -30,12 +32,17 @@ func SetupRouter(
 		})
 	})
 
+	auth := middlewares.AuthMiddleware()
+
+	// Events from other services; not routed by the API gateway.
+	router.POST(events.Path, auth, middlewares.RequireRole(events.RoleService), events.Handler(eventHandlers))
+
 	// API v1 routes
 	v1 := router.Group("/api/v1")
 	{
 		// Protected routes (require authentication)
 		protected := v1.Group("")
-		protected.Use(middlewares.AuthMiddleware())
+		protected.Use(auth)
 		{
 			// Veterinarian routes
 			vets := protected.Group("/veterinarians")

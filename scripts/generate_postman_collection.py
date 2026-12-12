@@ -199,6 +199,7 @@ billing = folder("Invoices and payments (billing-service)", "", [
 
 cleanup = folder("Clean up (deletes what the run created)", "Run last. Deletion rules apply: a client with pets, a veterinarian with appointments and an invoice with payments can't be deleted (409).", [
     req("Delete invoice with payments is refused", "DELETE", "/invoices/{{invoiceId}}", tests=expect(409)),
+    req("Delete pet with paid invoices is refused", "DELETE", "/pets/{{petId}}", tests=expect(409)),
     req("Delete payment", "DELETE", "/payments/{{paymentId}}", tests=expect(200)),
     req("Delete invoice", "DELETE", "/invoices/{{invoiceId}}", tests=expect(200)),
     req("Delete cancelled invoice", "DELETE", "/invoices/{{consultationInvoiceId}}", tests=expect(200)),
@@ -214,7 +215,7 @@ cleanup = folder("Clean up (deletes what the run created)", "Run last. Deletion 
     req("Delete appointment", "DELETE", "/appointments/{{appointmentId}}"),
     req("Delete veterinarian", "DELETE", "/veterinarians/{{vetId}}"),
     req("Delete allergy", "DELETE", "/allergies/{{allergyId}}"),
-    req("Delete pet (and its allergies)", "DELETE", "/pets/{{petId}}"),
+    req("Delete pet (other services delete its data after it)", "DELETE", "/pets/{{petId}}"),
     req("Delete client", "DELETE", "/clients/{{clientId}}"),
 ])
 

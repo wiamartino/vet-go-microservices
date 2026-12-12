@@ -4,7 +4,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/vet-go/appointment-service/domain"
+	"github.com/vet-go/shared/events"
 )
 
 type AppointmentService struct {
@@ -161,5 +164,16 @@ func (s *AppointmentService) reload(appointment *domain.Appointment) error {
 		return err
 	}
 	*appointment = fresh
+	return nil
+}
+
+// HandlePetDeleted deletes the appointments of a pet that client-service
+// deleted. It is idempotent: a repeated event finds nothing to delete.
+func (s *AppointmentService) HandlePetDeleted(event events.Event) error {
+	n, err := s.repo.DeleteByPetID(event.PetID)
+	if err != nil {
+		return err
+	}
+	logrus.WithFields(logrus.Fields{"pet_id": event.PetID, "appointments": n}).Info("Deleted appointments of deleted pet")
 	return nil
 }
