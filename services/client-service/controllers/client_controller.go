@@ -44,7 +44,7 @@ func (ctrl *ClientController) GetByID(c *gin.Context) {
 
 	client, err := ctrl.service.FindByID(uint(id))
 	if err != nil {
-		response.RespondWithAppError(c, errors.NewNotFoundError("Client not found"))
+		respondError(c, err, "Failed to get client")
 		return
 	}
 
@@ -60,8 +60,7 @@ func (ctrl *ClientController) Create(c *gin.Context) {
 	}
 
 	if err := ctrl.service.Create(&client); err != nil {
-		logrus.WithError(err).Error("Failed to create client")
-		response.RespondWithAppError(c, errors.NewBadRequestError(err.Error()))
+		respondError(c, err, "Failed to create client")
 		return
 	}
 
@@ -85,8 +84,7 @@ func (ctrl *ClientController) Update(c *gin.Context) {
 	client.ClientID = uint(id)
 
 	if err := ctrl.service.Update(&client); err != nil {
-		logrus.WithError(err).Error("Failed to update client")
-		response.RespondWithAppError(c, errors.NewBadRequestError(err.Error()))
+		respondError(c, err, "Failed to update client")
 		return
 	}
 
@@ -102,8 +100,7 @@ func (ctrl *ClientController) Delete(c *gin.Context) {
 	}
 
 	if err := ctrl.service.Delete(uint(id)); err != nil {
-		logrus.WithError(err).Error("Failed to delete client")
-		response.RespondWithAppError(c, errors.NewBadRequestError(err.Error()))
+		respondError(c, err, "Failed to delete client")
 		return
 	}
 

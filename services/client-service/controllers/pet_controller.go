@@ -59,8 +59,7 @@ func (ctrl *PetController) GetPet(c *gin.Context) {
 
 	pet, err := ctrl.service.FindByID(uint(id))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find pet with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewNotFoundError("Pet not found"))
+		respondError(c, err, "Failed to get pet")
 		return
 	}
 
@@ -86,8 +85,7 @@ func (ctrl *PetController) GetPetsByClient(c *gin.Context) {
 
 	pets, err := ctrl.service.FindByClientID(uint(clientID))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find pets for client %d", clientID)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to retrieve pets"))
+		respondError(c, err, "Failed to retrieve pets")
 		return
 	}
 
@@ -111,8 +109,7 @@ func (ctrl *PetController) CreatePet(c *gin.Context) {
 	}
 
 	if err := ctrl.service.Create(&pet); err != nil {
-		logrus.WithError(err).Error("Failed to create pet")
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+		respondError(c, err, "Failed to create pet")
 		return
 	}
 
@@ -145,8 +142,7 @@ func (ctrl *PetController) UpdatePet(c *gin.Context) {
 
 	pet.PetID = uint(id)
 	if err := ctrl.service.Update(&pet); err != nil {
-		logrus.WithError(err).Errorf("Failed to update pet with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+		respondError(c, err, "Failed to update pet")
 		return
 	}
 
@@ -171,8 +167,7 @@ func (ctrl *PetController) DeletePet(c *gin.Context) {
 	}
 
 	if err := ctrl.service.Delete(uint(id)); err != nil {
-		logrus.WithError(err).Errorf("Failed to delete pet with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewNotFoundError("Pet not found"))
+		respondError(c, err, "Failed to delete pet")
 		return
 	}
 

@@ -20,7 +20,7 @@ func SetupRouter(
 	config := cors.DefaultConfig()
 	config.AllowAllOrigins = true
 	config.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization"}
-	config.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
+	config.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 	router.Use(cors.New(config))
 
 	// Health check endpoint (no auth required)
@@ -73,8 +73,13 @@ func SetupRouter(
 			// Allergy routes
 			allergies := protected.Group("/allergies")
 			{
+				allergies.GET("", allergyCtrl.GetAllergies)
+				allergies.GET("/severity", allergyCtrl.GetAllergiesBySeverity)
+				allergies.GET("/:id", allergyCtrl.GetAllergy)
 				allergies.POST("", allergyCtrl.CreateAllergy)
 				allergies.PUT("/:id", allergyCtrl.UpdateAllergy)
+				allergies.PATCH("/:id/deactivate", allergyCtrl.DeactivateAllergy)
+				allergies.PATCH("/:id/reactivate", allergyCtrl.ReactivateAllergy)
 				allergies.DELETE("/:id", allergyCtrl.DeleteAllergy)
 			}
 		}
