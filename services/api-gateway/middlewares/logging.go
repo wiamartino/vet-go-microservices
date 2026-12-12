@@ -1,10 +1,13 @@
 package middlewares
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
+
+	"github.com/vet-go/shared/response"
 )
 
 // LoggingMiddleware logs all incoming requests
@@ -44,10 +47,7 @@ func ErrorHandlerMiddleware() gin.HandlerFunc {
 					"path":  c.Request.URL.Path,
 				}).Error("Panic recovered")
 
-				c.JSON(500, gin.H{
-					"success": false,
-					"message": "Internal server error",
-				})
+				response.RespondWithError(c, http.StatusInternalServerError, "Internal server error")
 			}
 		}()
 

@@ -82,7 +82,8 @@ func priceItems(items []domain.InvoiceItem) float64 {
 }
 
 func (s *InvoiceService) GetInvoice(id uint) (domain.Invoice, error) {
-	return s.repo.FindByID(id)
+	invoice, err := s.repo.FindByID(id)
+	return invoice, mapNotFound(err, "invoice")
 }
 
 func (s *InvoiceService) GetAllInvoices(limit, offset int) ([]domain.Invoice, error) {
@@ -144,7 +145,7 @@ func (s *InvoiceService) UpdateInvoice(id uint, update domain.InvoiceUpdate) (do
 func (s *InvoiceService) DeleteInvoice(id uint) error {
 	invoice, err := s.repo.FindByID(id)
 	if err != nil {
-		return notFound("invoice not found")
+		return mapNotFound(err, "invoice")
 	}
 
 	// Deleting would cascade-delete payment records; cancel instead.
@@ -155,17 +156,21 @@ func (s *InvoiceService) DeleteInvoice(id uint) error {
 	return s.repo.Delete(id)
 }
 
-func (s *InvoiceService) CancelInvoice(id uint) error {
+// CancelInvoice marks an invoice cancelled and returns it.
+func (s *InvoiceService) CancelInvoice(id uint) (domain.Invoice, error) {
 	invoice, err := s.repo.FindByID(id)
 	if err != nil {
-		return notFound("invoice not found")
+		return domain.Invoice{}, mapNotFound(err, "invoice")
 	}
 
 	if invoice.Status == "paid" {
-		return conflict("cannot cancel paid invoices")
+		return domain.Invoice{}, conflict("cannot cancel paid invoices")
 	}
 
-	return s.repo.UpdateStatus(id, "cancelled")
+	if err := s.repo.UpdateStatus(id, "cancelled"); err != nil {
+		return domain.Invoice{}, err
+	}
+	return s.GetInvoice(id)
 }
 
 func (s *InvoiceService) generateInvoiceNumber() string {
@@ -290,7 +295,8 @@ func (s *PaymentService) CreatePayment(payment domain.Payment) (domain.Payment, 
 }
 
 func (s *PaymentService) GetPayment(id uint) (domain.Payment, error) {
-	return s.repo.FindByID(id)
+	payment, err := s.repo.FindByID(id)
+	return payment, mapNotFound(err, "payment")
 }
 
 func (s *PaymentService) GetAllPayments(limit, offset int) ([]domain.Payment, error) {
@@ -306,7 +312,7 @@ func (s *PaymentService) GetPaymentsByInvoice(invoiceID uint) ([]domain.Payment,
 func (s *PaymentService) UpdatePayment(id uint, updates domain.Payment) (domain.Payment, error) {
 	existing, err := s.repo.FindByID(id)
 	if err != nil {
-		return domain.Payment{}, notFound("payment not found")
+		return domain.Payment{}, mapNotFound(err, "payment")
 	}
 
 	existing.Amount = domain.RoundMoney(updates.Amount)

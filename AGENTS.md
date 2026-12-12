@@ -141,9 +141,10 @@ to the client.
 
 Use the helpers in `github.com/vet-go/shared/response`
 (`RespondWithSuccess`, `RespondWithCreated`, `RespondWithError`,
-`RespondWithAppError`). Creates answer 201, deletes 204. billing-service
-still uses its own `{success, data}` shape and answers deletes with 200;
-keep that consistent within billing until it is migrated.
+`RespondWithAppError`, `RespondWithNoContent`) in every service and in the
+gateway, so all responses share one shape: `{"status": "success", "data"}`
+or `{"status": "error", "code", "message"}`. Creates answer 201, deletes 204
+without a body. Don't write `c.JSON` bodies by hand.
 
 ### References to other services
 

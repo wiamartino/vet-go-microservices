@@ -199,6 +199,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('token', body.data.token);"
                 ]
               }
@@ -304,6 +305,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('clientId', body.data.client_id);"
                 ]
               }
@@ -444,6 +446,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('petId', body.data.pet_id);"
                 ]
               }
@@ -613,6 +616,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('allergyId', body.data.allergy_id);"
                 ]
               }
@@ -910,6 +914,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('vetId', body.data.id);"
                 ]
               }
@@ -1112,6 +1117,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('appointmentId', body.data.id);"
                 ]
               }
@@ -1460,6 +1466,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('recordId', body.data.id);"
                 ]
               }
@@ -1601,6 +1608,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('treatmentId', body.data.id);"
                 ]
               }
@@ -1741,6 +1749,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('medicationId', body.data.id);"
                 ]
               }
@@ -1881,6 +1890,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('vaccinationId', body.data.id);"
                 ]
               }
@@ -2155,6 +2165,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('boosterId', body.data.id);"
                 ]
               }
@@ -2227,6 +2238,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('surgeryId', body.data.id);"
                 ]
               }
@@ -2540,6 +2552,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('dentalId', body.data.id);"
                 ]
               }
@@ -2646,6 +2659,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('invoiceId', body.data.id);"
                 ]
               }
@@ -2901,6 +2915,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('paymentId', body.data.id);"
                 ]
               }
@@ -3070,6 +3085,7 @@
                 "exec": [
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
                   "pm.collectionVariables.set('consultationInvoiceId', body.data.id);"
                 ]
               }
@@ -3133,7 +3149,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 409', () => pm.response.to.have.status(409));"
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
                 ]
               }
             }
@@ -3161,7 +3178,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 409', () => pm.response.to.have.status(409));"
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
                 ]
               }
             }
@@ -3189,7 +3207,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
                 ]
               }
             }
@@ -3217,7 +3235,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
                 ]
               }
             }
@@ -3245,7 +3263,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
                 ]
               }
             }
@@ -3469,7 +3487,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 409', () => pm.response.to.have.status(409));"
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
                 ]
               }
             }
@@ -3497,7 +3516,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 409', () => pm.response.to.have.status(409));"
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
                 ]
               }
             }
