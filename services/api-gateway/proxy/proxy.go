@@ -84,7 +84,7 @@ func (sp *ServiceProxy) ProxyRequest(c *gin.Context) {
 
 	resp := result.(*proxiedResponse)
 	for key, values := range resp.header {
-		if isHopByHopHeader(key) || strings.EqualFold(key, "Content-Length") {
+		if isHopByHopHeader(key) || isCORSHeader(key) || strings.EqualFold(key, "Content-Length") {
 			continue
 		}
 		for _, value := range values {
@@ -146,6 +146,14 @@ func (sp *ServiceProxy) forwardRequest(c *gin.Context) (*proxiedResponse, error)
 	}
 
 	return &proxiedResponse{status: resp.StatusCode, header: resp.Header, body: body}, nil
+}
+
+// isCORSHeader reports whether a response header is a CORS header. The
+// gateway's own CORS middleware is the only source of these: the services
+// set their own too, and passing both on would send the browser two
+// Access-Control-Allow-Origin values, which it rejects.
+func isCORSHeader(header string) bool {
+	return strings.HasPrefix(strings.ToLower(header), "access-control-")
 }
 
 // isHopByHopHeader checks if a header is hop-by-hop
