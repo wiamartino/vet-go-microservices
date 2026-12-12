@@ -18,6 +18,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/vet-go/shared/jwt"
+	"github.com/vet-go/shared/response"
 )
 
 // Path is the endpoint, on every subscribing service, that receives events.
@@ -66,11 +67,11 @@ func Handler(handlers map[string]HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var event Event
 		if err := c.ShouldBindJSON(&event); err != nil || event.ID == "" || event.Type == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"message": "invalid event"})
+			response.RespondWithError(c, http.StatusBadRequest, "invalid event")
 			return
 		}
 		if err := validate(event); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+			response.RespondWithError(c, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -83,7 +84,7 @@ func Handler(handlers map[string]HandlerFunc) gin.HandlerFunc {
 		}
 		if err := handle(event); err != nil {
 			log.WithError(err).Error("Failed to handle event; the publisher will retry")
-			c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to handle event"})
+			response.RespondWithError(c, http.StatusInternalServerError, "failed to handle event")
 			return
 		}
 		log.Info("Handled event")

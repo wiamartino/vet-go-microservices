@@ -103,11 +103,13 @@ deleted, because creating one checks the pet in client-service; only a
 create that passed that check just before the deletion could slip in after
 the clean-up.
 
-## Error responses
+## Responses
 
-Services answer `{"status": "error", "message": ...}` (billing:
-`{"success": false, "message": ...}`) with a status that says what went
-wrong: 400 invalid input or a reference to a missing record, 401 missing or
+Every service and the gateway use the same envelope
+(`services/shared/response`). Successes are
+`{"status": "success", "data": ...}`, with 201 for creates and 204 without a
+body for deletes. Errors are `{"status": "error", "code": ..., "message": ...}`
+with a status that says what went wrong: 400 invalid input or a reference to a missing record, 401 missing or
 invalid token, 404 the addressed record doesn't exist, 409 the change
 conflicts with the record's state, 502/503 a service couldn't be reached.
 Unexpected failures are logged and answered with a generic 500.
@@ -127,6 +129,3 @@ and upgraded by GORM migrations when each service starts.
   pet); nothing prunes them yet.
 - **No role-based authorization.** Any logged-in user can read or change
   any record; the role in the token isn't checked yet.
-- **Inconsistent success responses.** Billing wraps responses as
-  `{"success": ..., "data": ...}` and answers deletes with 200, where the
-  other services use `{"status": ..., "data": ...}` and 204.

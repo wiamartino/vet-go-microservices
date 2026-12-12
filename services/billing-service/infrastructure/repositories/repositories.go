@@ -33,7 +33,7 @@ func (r *InvoiceRepository) Create(invoice domain.Invoice) (domain.Invoice, erro
 func (r *InvoiceRepository) FindByID(id uint) (domain.Invoice, error) {
 	var invoice domain.Invoice
 	if err := r.db.Preload("Items").Preload("Payments").First(&invoice, id).Error; err != nil {
-		return domain.Invoice{}, err
+		return domain.Invoice{}, notFoundErr(err)
 	}
 	return invoice, nil
 }
@@ -290,7 +290,7 @@ func (r *PaymentRepository) UpdateChecked(payment domain.Payment, guard domain.P
 func (r *PaymentRepository) FindByID(id uint) (domain.Payment, error) {
 	var payment domain.Payment
 	if err := r.db.Preload("Invoice").First(&payment, id).Error; err != nil {
-		return domain.Payment{}, err
+		return domain.Payment{}, notFoundErr(err)
 	}
 	return payment, nil
 }
@@ -336,4 +336,12 @@ func (r *PaymentRepository) Delete(id uint) error {
 		}
 		return recalculateInvoice(tx, payment.InvoiceID)
 	})
+}
+
+// notFoundErr maps GORM's record-not-found to domain.ErrNotFound.
+func notFoundErr(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrNotFound
+	}
+	return err
 }

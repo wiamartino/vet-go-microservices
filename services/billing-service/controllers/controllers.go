@@ -10,6 +10,8 @@ import (
 
 	"billing-service/application"
 	"billing-service/domain"
+	sharedErrors "github.com/vet-go/shared/errors"
+	"github.com/vet-go/shared/response"
 )
 
 type InvoiceController struct {
@@ -20,242 +22,216 @@ func NewInvoiceController(service *application.InvoiceService) *InvoiceControlle
 	return &InvoiceController{service: service}
 }
 
-// CreateInvoice creates a new invoice
+// @Summary Create invoice
+// @Description Create an invoice for a client's pet. Totals are computed from the items; client and pet are checked in client-service.
+// @Tags Invoices
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param invoice body domain.Invoice true "Invoice with at least one item"
+// @Success 201 {object} response.SuccessResponse{data=domain.Invoice}
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 502 {object} response.ErrorResponse
+// @Router /invoices [post]
 func (ctrl *InvoiceController) CreateInvoice(c *gin.Context) {
 	var invoice domain.Invoice
 	if err := c.ShouldBindJSON(&invoice); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		response.RespondWithError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	createdInvoice, err := ctrl.service.CreateInvoice(invoice, c.GetHeader("Authorization"))
+	created, err := ctrl.service.CreateInvoice(invoice, c.GetHeader("Authorization"))
 	if err != nil {
 		respondError(c, err, "Failed to create invoice")
 		return
 	}
-
-	c.JSON(http.StatusCreated, gin.H{
-		"success": true,
-		"data":    createdInvoice,
-	})
+	response.RespondWithCreated(c, created)
 }
 
-// GetInvoice retrieves an invoice by ID
+// @Summary Get invoice
+// @Tags Invoices
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Invoice ID"
+// @Success 200 {object} response.SuccessResponse{data=domain.Invoice}
+// @Failure 404 {object} response.ErrorResponse
+// @Router /invoices/{id} [get]
 func (ctrl *InvoiceController) GetInvoice(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid invoice ID",
-		})
+	id, ok := parseID(c, "invoice")
+	if !ok {
 		return
 	}
-
-	invoice, err := ctrl.service.GetInvoice(uint(id))
+	invoice, err := ctrl.service.GetInvoice(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"success": false,
-			"message": "Invoice not found",
-		})
+		respondError(c, err, "Failed to retrieve invoice")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    invoice,
-	})
+	response.RespondWithOK(c, invoice)
 }
 
-// GetAllInvoices retrieves all invoices with pagination
+// @Summary List invoices
+// @Tags Invoices
+// @Produce json
+// @Security BearerAuth
+// @Param limit query int false "Page size (default 10)"
+// @Param offset query int false "Offset (default 0)"
+// @Success 200 {object} response.SuccessResponse{data=[]domain.Invoice}
+// @Router /invoices [get]
 func (ctrl *InvoiceController) GetAllInvoices(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
 	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
 
 	invoices, err := ctrl.service.GetAllInvoices(limit, offset)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to retrieve invoices")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to retrieve invoices",
-		})
+		respondError(c, err, "Failed to retrieve invoices")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    invoices,
-	})
+	response.RespondWithOK(c, invoices)
 }
 
-// GetInvoicesByClient retrieves invoices for a specific client
+// @Summary List a client's invoices
+// @Tags Invoices
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Client ID"
+// @Success 200 {object} response.SuccessResponse{data=[]domain.Invoice}
+// @Router /clients/{id}/invoices [get]
 func (ctrl *InvoiceController) GetInvoicesByClient(c *gin.Context) {
-	clientID, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid client ID",
-		})
+	clientID, ok := parseID(c, "client")
+	if !ok {
 		return
 	}
-
-	invoices, err := ctrl.service.GetInvoicesByClient(uint(clientID))
+	invoices, err := ctrl.service.GetInvoicesByClient(clientID)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to retrieve client invoices")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to retrieve client invoices",
-		})
+		respondError(c, err, "Failed to retrieve client invoices")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    invoices,
-	})
+	response.RespondWithOK(c, invoices)
 }
 
-// GetInvoicesByPet retrieves invoices for a specific pet
+// @Summary List a pet's invoices
+// @Tags Invoices
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Pet ID"
+// @Success 200 {object} response.SuccessResponse{data=[]domain.Invoice}
+// @Router /pets/{id}/invoices [get]
 func (ctrl *InvoiceController) GetInvoicesByPet(c *gin.Context) {
-	petID, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid pet ID",
-		})
+	petID, ok := parseID(c, "pet")
+	if !ok {
 		return
 	}
-
-	invoices, err := ctrl.service.GetInvoicesByPet(uint(petID))
+	invoices, err := ctrl.service.GetInvoicesByPet(petID)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to retrieve pet invoices")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to retrieve pet invoices",
-		})
+		respondError(c, err, "Failed to retrieve pet invoices")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    invoices,
-	})
+	response.RespondWithOK(c, invoices)
 }
 
-// GetInvoicesByStatus retrieves invoices by status
+// @Summary List invoices by status
+// @Tags Invoices
+// @Produce json
+// @Security BearerAuth
+// @Param status path string true "Status (pending, partial, paid, overdue, cancelled)"
+// @Success 200 {object} response.SuccessResponse{data=[]domain.Invoice}
+// @Router /invoices/status/{status} [get]
 func (ctrl *InvoiceController) GetInvoicesByStatus(c *gin.Context) {
-	status := c.Param("status")
-
-	invoices, err := ctrl.service.GetInvoicesByStatus(status)
+	invoices, err := ctrl.service.GetInvoicesByStatus(c.Param("status"))
 	if err != nil {
-		logrus.WithError(err).Error("Failed to retrieve invoices by status")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to retrieve invoices",
-		})
+		respondError(c, err, "Failed to retrieve invoices by status")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    invoices,
-	})
+	response.RespondWithOK(c, invoices)
 }
 
-// GetOverdueInvoices retrieves all overdue invoices
+// @Summary List overdue invoices
+// @Tags Invoices
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.SuccessResponse{data=[]domain.Invoice}
+// @Router /invoices/overdue [get]
 func (ctrl *InvoiceController) GetOverdueInvoices(c *gin.Context) {
 	invoices, err := ctrl.service.GetOverdueInvoices()
 	if err != nil {
-		logrus.WithError(err).Error("Failed to retrieve overdue invoices")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to retrieve overdue invoices",
-		})
+		respondError(c, err, "Failed to retrieve overdue invoices")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    invoices,
-	})
+	response.RespondWithOK(c, invoices)
 }
 
-// UpdateInvoice updates an existing invoice
+// @Summary Update invoice
+// @Description Change the due date, notes, appointment or items. Totals, paid amount, balance and status are recomputed.
+// @Tags Invoices
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Invoice ID"
+// @Param invoice body domain.InvoiceUpdate true "Fields to change"
+// @Success 200 {object} response.SuccessResponse{data=domain.Invoice}
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Router /invoices/{id} [put]
 func (ctrl *InvoiceController) UpdateInvoice(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid invoice ID",
-		})
+	id, ok := parseID(c, "invoice")
+	if !ok {
 		return
 	}
-
 	var updates domain.InvoiceUpdate
 	if err := c.ShouldBindJSON(&updates); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		response.RespondWithError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	updatedInvoice, err := ctrl.service.UpdateInvoice(uint(id), updates)
+	updated, err := ctrl.service.UpdateInvoice(id, updates)
 	if err != nil {
 		respondError(c, err, "Failed to update invoice")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    updatedInvoice,
-	})
+	response.RespondWithOK(c, updated)
 }
 
-// DeleteInvoice deletes an invoice
+// @Summary Delete invoice
+// @Description Delete an invoice without payments (cancel one that has payments instead).
+// @Tags Invoices
+// @Security BearerAuth
+// @Param id path int true "Invoice ID"
+// @Success 204
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Router /invoices/{id} [delete]
 func (ctrl *InvoiceController) DeleteInvoice(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid invoice ID",
-		})
+	id, ok := parseID(c, "invoice")
+	if !ok {
 		return
 	}
-
-	if err := ctrl.service.DeleteInvoice(uint(id)); err != nil {
+	if err := ctrl.service.DeleteInvoice(id); err != nil {
 		respondError(c, err, "Failed to delete invoice")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "Invoice deleted successfully",
-	})
+	response.RespondWithNoContent(c)
 }
 
-// CancelInvoice cancels an invoice
+// @Summary Cancel invoice
+// @Tags Invoices
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Invoice ID"
+// @Success 200 {object} response.SuccessResponse{data=domain.Invoice}
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Router /invoices/{id}/cancel [patch]
 func (ctrl *InvoiceController) CancelInvoice(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid invoice ID",
-		})
+	id, ok := parseID(c, "invoice")
+	if !ok {
 		return
 	}
-
-	if err := ctrl.service.CancelInvoice(uint(id)); err != nil {
+	cancelled, err := ctrl.service.CancelInvoice(id)
+	if err != nil {
 		respondError(c, err, "Failed to cancel invoice")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "Invoice cancelled successfully",
-	})
+	response.RespondWithOK(c, cancelled)
 }
 
 type PaymentController struct {
@@ -266,177 +242,170 @@ func NewPaymentController(service *application.PaymentService) *PaymentControlle
 	return &PaymentController{service: service}
 }
 
-// CreatePayment creates a new payment
+// @Summary Record payment
+// @Description Record a payment against an invoice. Overpayments and payments on cancelled invoices are refused.
+// @Tags Payments
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param payment body domain.Payment true "Payment"
+// @Success 201 {object} response.SuccessResponse{data=domain.Payment}
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Router /payments [post]
 func (ctrl *PaymentController) CreatePayment(c *gin.Context) {
 	var payment domain.Payment
 	if err := c.ShouldBindJSON(&payment); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		response.RespondWithError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	// Get user ID from context (set by auth middleware)
+	// Recorded as processed by the authenticated user.
 	if userID, exists := c.Get("user_id"); exists {
-		payment.ProcessedBy = userID.(uint)
+		if id, ok := userID.(uint); ok {
+			payment.ProcessedBy = id
+		}
 	}
 
-	createdPayment, err := ctrl.service.CreatePayment(payment)
+	created, err := ctrl.service.CreatePayment(payment)
 	if err != nil {
 		respondError(c, err, "Failed to create payment")
 		return
 	}
-
-	c.JSON(http.StatusCreated, gin.H{
-		"success": true,
-		"data":    createdPayment,
-	})
+	response.RespondWithCreated(c, created)
 }
 
-// GetPayment retrieves a payment by ID
+// @Summary Get payment
+// @Tags Payments
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Payment ID"
+// @Success 200 {object} response.SuccessResponse{data=domain.Payment}
+// @Failure 404 {object} response.ErrorResponse
+// @Router /payments/{id} [get]
 func (ctrl *PaymentController) GetPayment(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid payment ID",
-		})
+	id, ok := parseID(c, "payment")
+	if !ok {
 		return
 	}
-
-	payment, err := ctrl.service.GetPayment(uint(id))
+	payment, err := ctrl.service.GetPayment(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"success": false,
-			"message": "Payment not found",
-		})
+		respondError(c, err, "Failed to retrieve payment")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    payment,
-	})
+	response.RespondWithOK(c, payment)
 }
 
-// GetAllPayments retrieves all payments with pagination
+// @Summary List payments
+// @Tags Payments
+// @Produce json
+// @Security BearerAuth
+// @Param limit query int false "Page size (default 10)"
+// @Param offset query int false "Offset (default 0)"
+// @Success 200 {object} response.SuccessResponse{data=[]domain.Payment}
+// @Router /payments [get]
 func (ctrl *PaymentController) GetAllPayments(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
 	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
 
 	payments, err := ctrl.service.GetAllPayments(limit, offset)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to retrieve payments")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to retrieve payments",
-		})
+		respondError(c, err, "Failed to retrieve payments")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    payments,
-	})
+	response.RespondWithOK(c, payments)
 }
 
-// GetPaymentsByInvoice retrieves payments for a specific invoice
+// @Summary List an invoice's payments
+// @Tags Payments
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Invoice ID"
+// @Success 200 {object} response.SuccessResponse{data=[]domain.Payment}
+// @Router /invoices/{id}/payments [get]
 func (ctrl *PaymentController) GetPaymentsByInvoice(c *gin.Context) {
-	invoiceID, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid invoice ID",
-		})
+	invoiceID, ok := parseID(c, "invoice")
+	if !ok {
 		return
 	}
-
-	payments, err := ctrl.service.GetPaymentsByInvoice(uint(invoiceID))
+	payments, err := ctrl.service.GetPaymentsByInvoice(invoiceID)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to retrieve invoice payments")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to retrieve invoice payments",
-		})
+		respondError(c, err, "Failed to retrieve invoice payments")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    payments,
-	})
+	response.RespondWithOK(c, payments)
 }
 
-// UpdatePayment updates an existing payment
+// @Summary Update payment
+// @Description Change a payment's date, amount, method, transaction ID or notes; the overpayment check applies.
+// @Tags Payments
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Payment ID"
+// @Param payment body domain.Payment true "Payment"
+// @Success 200 {object} response.SuccessResponse{data=domain.Payment}
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Router /payments/{id} [put]
 func (ctrl *PaymentController) UpdatePayment(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid payment ID",
-		})
+	id, ok := parseID(c, "payment")
+	if !ok {
 		return
 	}
-
 	var updates domain.Payment
 	if err := c.ShouldBindJSON(&updates); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		response.RespondWithError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	updatedPayment, err := ctrl.service.UpdatePayment(uint(id), updates)
+	updated, err := ctrl.service.UpdatePayment(id, updates)
 	if err != nil {
 		respondError(c, err, "Failed to update payment")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    updatedPayment,
-	})
+	response.RespondWithOK(c, updated)
 }
 
-// DeletePayment deletes a payment
+// @Summary Delete payment
+// @Description Delete a payment; the invoice's paid amount, balance and status are recomputed.
+// @Tags Payments
+// @Security BearerAuth
+// @Param id path int true "Payment ID"
+// @Success 204
+// @Failure 404 {object} response.ErrorResponse
+// @Router /payments/{id} [delete]
 func (ctrl *PaymentController) DeletePayment(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid payment ID",
-		})
+	id, ok := parseID(c, "payment")
+	if !ok {
 		return
 	}
-
-	if err := ctrl.service.DeletePayment(uint(id)); err != nil {
+	if err := ctrl.service.DeletePayment(id); err != nil {
 		respondError(c, err, "Failed to delete payment")
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "Payment deleted successfully",
-	})
+	response.RespondWithNoContent(c)
 }
 
-// respondError writes err as a JSON error response. Business-rule errors
-// (application.ServiceError) keep their status and message; anything else
-// is logged and reported as a generic 500 without internal details.
-func respondError(c *gin.Context, err error, logMsg string) {
+// parseID reads a positive integer path parameter, answering 400 itself
+// when it is missing or malformed.
+func parseID(c *gin.Context, what string) (uint, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || id == 0 {
+		response.RespondWithError(c, http.StatusBadRequest, "Invalid "+what+" ID")
+		return 0, false
+	}
+	return uint(id), true
+}
+
+// respondError answers with the status a business-rule error carries, or
+// with a generic 500 (logging the cause) for anything unexpected.
+func respondError(c *gin.Context, err error, internalMsg string) {
 	var svcErr *application.ServiceError
 	if errors.As(err, &svcErr) {
-		c.JSON(svcErr.Status, gin.H{
-			"success": false,
-			"message": svcErr.Message,
-		})
+		response.RespondWithError(c, svcErr.Status, svcErr.Message)
 		return
 	}
-	logrus.WithError(err).Error(logMsg)
-	c.JSON(http.StatusInternalServerError, gin.H{
-		"success": false,
-		"message": "Internal server error",
-	})
+	logrus.WithError(err).Error(internalMsg)
+	response.RespondWithAppError(c, sharedErrors.NewInternalError(internalMsg))
 }

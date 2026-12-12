@@ -95,11 +95,11 @@ func TestHTTPBillingDetectsPayments(t *testing.T) {
 		paid   bool
 		errSt  int
 	}{
-		{"no invoices", 200, `{"success":true,"data":[]}`, false, 0},
-		{"unpaid invoices", 200, `{"success":true,"data":[{"paid_amount":0,"payments":[]},{"paid_amount":0}]}`, false, 0},
-		{"partly paid", 200, `{"success":true,"data":[{"paid_amount":0},{"paid_amount":10,"payments":[{"id":1}]}]}`, true, 0},
-		{"payment recorded", 200, `{"success":true,"data":[{"payments":[{"id":1}]}]}`, true, 0},
-		{"billing error", 500, `{"success":false}`, false, http.StatusBadGateway},
+		{"no invoices", 200, `{"status":"success","data":[]}`, false, 0},
+		{"unpaid invoices", 200, `{"status":"success","data":[{"paid_amount":0,"payments":[]},{"paid_amount":0}]}`, false, 0},
+		{"partly paid", 200, `{"status":"success","data":[{"paid_amount":0},{"paid_amount":10,"payments":[{"id":1}]}]}`, true, 0},
+		{"payment recorded", 200, `{"status":"success","data":[{"payments":[{"id":1}]}]}`, true, 0},
+		{"billing error", 500, `{"status":"error","code":"ERROR","message":"boom"}`, false, http.StatusBadGateway},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

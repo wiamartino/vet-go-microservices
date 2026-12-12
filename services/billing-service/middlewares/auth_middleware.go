@@ -1,20 +1,15 @@
 package middlewares
 
 import (
-	"net/http"
 	"os"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
 
 	"github.com/vet-go/shared/auth"
+	sharedErrors "github.com/vet-go/shared/errors"
+	"github.com/vet-go/shared/response"
 )
-
-// ErrorResponse represents an error response
-type ErrorResponse struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
-}
 
 // AuthMiddleware authenticates requests by validating the bearer token
 // locally with JWT_SECRET_KEY, the secret the auth service signs tokens
@@ -26,7 +21,7 @@ func AuthMiddleware() gin.HandlerFunc {
 		logrus.Fatal("JWT_SECRET_KEY must be set: tokens are validated locally with it")
 	}
 	return auth.Middleware(secret, func(c *gin.Context, status int, message string) {
-		c.JSON(status, ErrorResponse{Success: false, Message: message})
+		response.RespondWithError(c, status, message)
 	})
 }
 
@@ -35,20 +30,14 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userRole, exists := c.Get("user_role")
 		if !exists {
-			c.JSON(http.StatusUnauthorized, ErrorResponse{
-				Success: false,
-				Message: "User role not found",
-			})
+			response.RespondWithAppError(c, sharedErrors.NewUnauthorizedError("User role not found"))
 			c.Abort()
 			return
 		}
 
 		roleStr, ok := userRole.(string)
 		if !ok {
-			c.JSON(http.StatusInternalServerError, ErrorResponse{
-				Success: false,
-				Message: "Invalid user role",
-			})
+			response.RespondWithAppError(c, sharedErrors.NewInternalError("Invalid user role"))
 			c.Abort()
 			return
 		}
@@ -61,10 +50,7 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 			}
 		}
 
-		c.JSON(http.StatusForbidden, ErrorResponse{
-			Success: false,
-			Message: "Insufficient permissions",
-		})
+		response.RespondWithAppError(c, sharedErrors.NewForbiddenError("Insufficient permissions"))
 		c.Abort()
 	}
 }
