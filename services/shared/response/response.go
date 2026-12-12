@@ -75,3 +75,9 @@ func RespondWithOK(c *gin.Context, data interface{}) {
 func RespondWithNoContent(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
+
+// RouteNotFound answers requests that match no route, for router.NoRoute,
+// so unknown paths get the same error envelope as everything else.
+func RouteNotFound(c *gin.Context) {
+	RespondWithError(c, http.StatusNotFound, "Route not found: "+c.Request.URL.Path)
+}

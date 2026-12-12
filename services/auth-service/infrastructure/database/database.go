@@ -40,6 +40,11 @@ func ConnectDatabase() (*DB, error) {
 		return nil, fmt.Errorf("failed to migrate database: %w", err)
 	}
 
+	// The self-registration role "user" became "receptionist".
+	if err := db.Model(&domain.User{}).Where("role = ? OR role = ''", "user").Update("role", "receptionist").Error; err != nil {
+		return nil, fmt.Errorf("failed to migrate user roles: %w", err)
+	}
+
 	logrus.Info("Database migration completed")
 
 	return &DB{db}, nil

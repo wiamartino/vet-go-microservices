@@ -100,3 +100,54 @@ func TestParseTokenRejectsEmptySecret(t *testing.T) {
 		t.Fatal("expected an error for an empty secret")
 	}
 }
+
+func TestRequireRoleAllowsOnlyListedRoles(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		name string
+		role string // "" means the auth middleware stored no user
+		want int
+	}{
+		{"listed role", RoleReceptionist, http.StatusOK},
+		{"other listed role", RoleAdmin, http.StatusOK},
+		{"unlisted staff role", RoleVeterinarian, http.StatusForbidden},
+		{"retired role", "user", http.StatusForbidden},
+		{"no authenticated user", "", http.StatusUnauthorized},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := gin.New()
+			r.POST("/clients", func(c *gin.Context) {
+				if tc.role != "" {
+					c.Set(ContextUserRole, tc.role)
+				}
+			}, RequireRole(RoleAdmin, RoleReceptionist), func(c *gin.Context) {
+				c.Status(http.StatusOK)
+			})
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/clients", nil))
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d", w.Code, tc.want)
+			}
+			if tc.want != http.StatusOK {
+				var body map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body["status"] != "error" {
+					t.Fatalf("error body = %s", w.Body)
+				}
+			}
+		})
+	}
+}
+
+func TestStaffRolesExcludeServiceAndRetiredRoles(t *testing.T) {
+	for _, role := range []string{RoleAdmin, RoleVeterinarian, RoleReceptionist} {
+		if !IsStaffRole(role) {
+			t.Errorf("%q should be a staff role", role)
+		}
+	}
+	for _, role := range []string{"service", "user", ""} {
+		if IsStaffRole(role) {
+			t.Errorf("%q must not be a staff role", role)
+		}
+	}
+}

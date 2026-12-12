@@ -1,7 +1,9 @@
 """Generates postman_collection.json for the vet-go API gateway.
 
-Requests run top to bottom as one clinic workflow: login stores the token,
-and each create stores the new record's ID for the requests after it.
+Requests run top to bottom as one clinic workflow: the admin login stores the
+token, and each create stores the new record's ID for the requests after it.
+Set adminEmail and adminPassword to the ADMIN_EMAIL and ADMIN_PASSWORD
+auth-service was started with (make test-postman passes them from .env).
 Regenerate after changing routes: make postman
 """
 import json
@@ -24,7 +26,7 @@ def expect(code):
         tests.append("pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });")
     return tests
 
-def req(name, method, path, body=None, tests=None, auth=True, query=None):
+def req(name, method, path, body=None, tests=None, auth=True, query=None, token=None):
     url_path = path.lstrip("/")
     item = {
         "name": name,
@@ -46,6 +48,9 @@ def req(name, method, path, body=None, tests=None, auth=True, query=None):
         item["request"]["body"] = {"mode": "raw", "raw": raw, "options": {"raw": {"language": "json"}}}
     if not auth:
         item["request"]["auth"] = {"type": "noauth"}
+    elif token:
+        # Sent as another account than the admin, e.g. to show a 403.
+        item["request"]["auth"] = {"type": "bearer", "bearer": [{"key": "token", "value": "{{" + token + "}}", "type": "string"}]}
     item["event"] = [{"listen": "test", "script": {"type": "text/javascript", "exec": tests or expect(200 if method != "DELETE" else 204)}}]
     return item
 
@@ -66,13 +71,36 @@ prerequest = [
     "if (!pm.collectionVariables.get('runId')) pm.collectionVariables.set('runId', String(Date.now()));",
 ]
 
-auth = folder("Auth (auth-service)", "Register and log in. Login stores the token used by every other request.", [
-    req("Register", "POST", "/auth/register", {"email": "user-{{runId}}@example.com", "password": "password123", "name": "Clinic User"},
-        tests=expect(201), auth=False),
-    req("Login", "POST", "/auth/login", {"email": "user-{{runId}}@example.com", "password": "password123"},
-        tests=capture("token", "token"), auth=False),
+auth = folder("Auth (auth-service)", "There is no public sign-up: auth-service creates the first admin from ADMIN_EMAIL and "
+             "ADMIN_PASSWORD, and the admin creates the other staff accounts. Login stores the admin's token, used by every "
+             "other request unless it says otherwise.", [
+    req("Sign-up is closed", "POST", "/auth/register", {"email": "walk-in-{{runId}}@example.com", "password": "password123", "name": "Walk In"},
+        tests=expect(404), auth=False),
+    req("Login with a wrong password is refused", "POST", "/auth/login", {"email": "{{adminEmail}}", "password": "wrong-password"},
+        tests=expect(401), auth=False),
+    req("Login as admin", "POST", "/auth/login", {"email": "{{adminEmail}}", "password": "{{adminPassword}}"},
+        tests=capture("token", "token") + ["pm.test('role is admin', () => pm.expect(body.data.role).to.eql('admin'));"], auth=False),
     req("Refresh token", "POST", "/auth/refresh"),
-    req("Validate token (used internally by the services)", "GET", "/auth/validate"),
+    req("Validate token", "GET", "/auth/validate"),
+])
+
+users = folder("Staff accounts (auth-service, admin only)", "Roles: admin (everything, including accounts and deletes), "
+               "veterinarian (medical history, appointments, allergies) and receptionist (clients, pets, appointments, billing). "
+               "Every role reads everything. A role change applies from the account's next login or token refresh.", [
+    req("Create staff account", "POST", "/users", {"email": "staff-{{runId}}@example.com", "password": "password123",
+        "name": "Front Desk", "role": "receptionist"}, tests=expect(201) + capture("staffId", "id")),
+    req("Create account with an unknown role is refused", "POST", "/users", {"email": "bad-{{runId}}@example.com",
+        "password": "password123", "name": "Bad Role", "role": "owner"}, tests=expect(400)),
+    req("List staff accounts", "GET", "/users"),
+    req("Get staff account", "GET", "/users/{{staffId}}"),
+    req("Change role", "PATCH", "/users/{{staffId}}/role", {"role": "veterinarian"}),
+    req("Login as the staff member", "POST", "/auth/login", {"email": "staff-{{runId}}@example.com", "password": "password123"},
+        tests=capture("staffToken", "token") + ["pm.test('role is veterinarian', () => pm.expect(body.data.role).to.eql('veterinarian'));"],
+        auth=False),
+    req("Veterinarian can't create a client", "POST", "/clients", {"first_name": "No", "last_name": "Access",
+        "address": "1 Way", "phone": "5550000000", "email": "no-{{runId}}@example.com"}, tests=expect(403), token="staffToken"),
+    req("Veterinarian can't manage accounts", "GET", "/users", tests=expect(403), token="staffToken"),
+    req("Delete staff account", "DELETE", "/users/{{staffId}}"),
 ])
 
 clients = folder("Clients, pets, allergies (client-service)", "", [
@@ -228,17 +256,20 @@ collection = {
     "info": {
         "name": "vet-go microservices API",
         "description": "Every route of the API gateway, ordered as one clinic workflow. Run the folders top to bottom "
-                       "(or the whole collection): Login stores the token, and each create stores the new record's ID for "
-                       "later requests. Set baseUrl to your gateway (default http://localhost:8080/api/v1).",
+                       "(or the whole collection): the admin login stores the token, and each create stores the new record's ID for "
+                       "later requests. Set baseUrl to your gateway (default http://localhost:8080/api/v1) and adminEmail "
+                       "and adminPassword to the ADMIN_EMAIL and ADMIN_PASSWORD auth-service was started with.",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
     "event": [{"listen": "prerequest", "script": {"type": "text/javascript", "exec": prerequest}}],
-    "variable": [{"key": "baseUrl", "value": "http://localhost:8080/api/v1"}] + [
-        {"key": k, "value": ""} for k in ["runId", "token", "clientId", "petId", "allergyId", "vetId", "appointmentId", "recordId",
+    "variable": [{"key": "baseUrl", "value": "http://localhost:8080/api/v1"},
+                 {"key": "adminEmail", "value": "admin@example.com"},
+                 {"key": "adminPassword", "value": "change-this-admin-password"}] + [
+        {"key": k, "value": ""} for k in ["runId", "token", "staffToken", "staffId", "clientId", "petId", "allergyId", "vetId", "appointmentId", "recordId",
                                           "treatmentId", "medicationId", "vaccinationId", "boosterId", "surgeryId", "dentalId",
                                           "invoiceId", "paymentId", "consultationInvoiceId"]],
-    "item": [auth, clients, appointments, medical, billing, cleanup],
+    "item": [auth, users, clients, appointments, medical, billing, cleanup],
 }
 
 with open(sys.argv[1], "w") as f:

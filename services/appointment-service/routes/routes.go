@@ -6,7 +6,9 @@ import (
 
 	"github.com/vet-go/appointment-service/controllers"
 	"github.com/vet-go/appointment-service/middlewares"
+	"github.com/vet-go/shared/auth"
 	"github.com/vet-go/shared/events"
+	"github.com/vet-go/shared/response"
 )
 
 // SetupRouter configures all routes for the appointment service
@@ -16,6 +18,7 @@ func SetupRouter(
 	eventHandlers map[string]events.HandlerFunc,
 ) *gin.Engine {
 	router := gin.Default()
+	router.NoRoute(response.RouteNotFound)
 
 	// CORS configuration
 	config := cors.DefaultConfig()
@@ -32,17 +35,21 @@ func SetupRouter(
 		})
 	})
 
-	auth := middlewares.AuthMiddleware()
+	authenticate := middlewares.AuthMiddleware()
 
 	// Events from other services; not routed by the API gateway.
-	router.POST(events.Path, auth, middlewares.RequireRole(events.RoleService), events.Handler(eventHandlers))
+	router.POST(events.Path, authenticate, middlewares.RequireRole(events.RoleService), events.Handler(eventHandlers))
 
 	// API v1 routes
 	v1 := router.Group("/api/v1")
 	{
 		// Protected routes (require authentication)
+		// Every route needs a staff account. Any staff member books
+		// appointments; veterinarian profiles and deletes are admin only.
 		protected := v1.Group("")
-		protected.Use(auth)
+		protected.Use(authenticate, middlewares.RequireRole(auth.StaffRoles...))
+		staff := middlewares.RequireRole(auth.StaffRoles...)
+		admin := middlewares.RequireRole(auth.RoleAdmin)
 		{
 			// Veterinarian routes
 			vets := protected.Group("/veterinarians")
@@ -51,9 +58,9 @@ func SetupRouter(
 				vets.GET("/active", vetCtrl.ListActiveVeterinarians)
 				vets.GET("/specialty", vetCtrl.GetVeterinariansBySpecialty)
 				vets.GET("/:id", vetCtrl.GetVeterinarian)
-				vets.POST("", vetCtrl.CreateVeterinarian)
-				vets.PUT("/:id", vetCtrl.UpdateVeterinarian)
-				vets.DELETE("/:id", vetCtrl.DeleteVeterinarian)
+				vets.POST("", admin, vetCtrl.CreateVeterinarian)
+				vets.PUT("/:id", admin, vetCtrl.UpdateVeterinarian)
+				vets.DELETE("/:id", admin, vetCtrl.DeleteVeterinarian)
 
 				// Nested appointment routes under veterinarian
 				vets.GET("/:id/appointments", appointmentCtrl.GetAppointmentsByVeterinarian)
@@ -66,10 +73,10 @@ func SetupRouter(
 				appointments.GET("/range", appointmentCtrl.GetAppointmentsByDateRange)
 				appointments.GET("/status", appointmentCtrl.GetAppointmentsByStatus)
 				appointments.GET("/:id", appointmentCtrl.GetAppointment)
-				appointments.POST("", appointmentCtrl.CreateAppointment)
-				appointments.PUT("/:id", appointmentCtrl.UpdateAppointment)
-				appointments.PATCH("/:id/status", appointmentCtrl.UpdateAppointmentStatus)
-				appointments.DELETE("/:id", appointmentCtrl.DeleteAppointment)
+				appointments.POST("", staff, appointmentCtrl.CreateAppointment)
+				appointments.PUT("/:id", staff, appointmentCtrl.UpdateAppointment)
+				appointments.PATCH("/:id/status", staff, appointmentCtrl.UpdateAppointmentStatus)
+				appointments.DELETE("/:id", admin, appointmentCtrl.DeleteAppointment)
 			}
 
 			// Nested appointment routes under pet

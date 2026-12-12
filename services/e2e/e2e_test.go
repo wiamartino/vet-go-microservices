@@ -126,31 +126,53 @@ func containsID(items []interface{}, key string, want uint) bool {
 	return false
 }
 
-func TestClinicWorkflowThroughGateway(t *testing.T) {
+// adminEmail and adminPassword are the bootstrap admin auth-service creates
+// at start-up (ADMIN_EMAIL, ADMIN_PASSWORD); the defaults match run_local.sh.
+func adminEmail() string    { return envOr("ADMIN_EMAIL", "admin@e2e.test") }
+func adminPassword() string { return envOr("ADMIN_PASSWORD", "e2e-admin-password") }
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// loginAs logs in, checks the account's role and returns its token.
+func loginAs(t *testing.T, a *api, email, password, role string) string {
+	t.Helper()
+	saved := a.token
+	a.token = ""
+	login := a.expect(http.StatusOK, "POST", "/api/v1/auth/login", map[string]string{"email": email, "password": password})
+	a.token = saved
+	if got := field(login.data(), "role"); got != role {
+		t.Fatalf("%s logged in with role %q, want %q", email, got, role)
+	}
+	return field(login.data(), "token")
+}
+
+func gatewayURL(t *testing.T) string {
 	base := os.Getenv("E2E_GATEWAY_URL")
 	if base == "" {
 		t.Skip("E2E_GATEWAY_URL not set; run services/e2e/run_local.sh or point it at a running stack")
 	}
-	a := &api{t: t, base: base}
+	return base
+}
+
+func TestClinicWorkflowThroughGateway(t *testing.T) {
+	a := &api{t: t, base: gatewayURL(t)}
 	run := fmt.Sprint(time.Now().UnixNano()) // unique emails, so reruns don't collide
 	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format(time.RFC3339) }
 
-	// Auth service
+	// Auth service: staff accounts are created by the bootstrap admin; there
+	// is no public sign-up.
 	a.expect(http.StatusOK, "GET", "/health", nil)
 	a.expect(http.StatusUnauthorized, "GET", "/api/v1/clients", nil)
-	email := "e2e-" + run + "@example.com"
-	a.expect(http.StatusCreated, "POST", "/api/v1/auth/register", map[string]string{
-		"email": email, "password": "password123", "name": "E2E User", "role": "admin",
+	a.expect(http.StatusNotFound, "POST", "/api/v1/auth/register", map[string]string{
+		"email": "walk-in-" + run + "@example.com", "password": "password123", "name": "Walk In",
 	})
-	a.expect(http.StatusConflict, "POST", "/api/v1/auth/register", map[string]string{
-		"email": email, "password": "password123", "name": "E2E User",
-	})
-	a.expect(http.StatusUnauthorized, "POST", "/api/v1/auth/login", map[string]string{"email": email, "password": "wrong-password"})
-	login := a.expect(http.StatusOK, "POST", "/api/v1/auth/login", map[string]string{"email": email, "password": "password123"})
-	if role := field(login.data(), "role"); role != "user" {
-		t.Fatalf("self-registration granted role %q", role)
-	}
-	a.token = field(login.data(), "token")
+	a.expect(http.StatusUnauthorized, "POST", "/api/v1/auth/login", map[string]string{"email": adminEmail(), "password": "wrong-password"})
+	a.token = loginAs(t, a, adminEmail(), adminPassword(), "admin")
 
 	// Client service: clients, pets, allergies
 	client := a.expect(http.StatusCreated, "POST", "/api/v1/clients", map[string]string{

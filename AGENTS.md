@@ -49,8 +49,9 @@ make postman         # regenerate postman_collection.json
 ```
 
 Before `make start`, copy `.env.microservices.example` to `.env` and set
-`JWT_SECRET_KEY` and `POSTGRES_PASSWORD`; compose refuses to start without
-them.
+`JWT_SECRET_KEY`, `POSTGRES_PASSWORD`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`;
+compose refuses to start without them. auth-service creates that admin
+account at start-up; log in with it (there is no public sign-up).
 
 To work on one service, run commands inside its directory:
 
@@ -165,6 +166,18 @@ from the request. Subscribers register a handler for the event type with
 at least once) and return an error only when a retry can help. See the
 Events section of ARCHITECTURE.md.
 
+### Authorization
+
+Accounts are clinic staff with one role: `admin`, `veterinarian` or
+`receptionist` (constants in `services/shared/auth/roles.go`). Every
+protected group requires a staff role (`RequireRole(auth.StaffRoles...)`),
+so service tokens can't call the public API. Each write route then names
+the roles allowed to make it, following the table in ARCHITECTURE.md
+(Authorization): deletes are admin only, medical history needs admin or
+veterinarian, clients, pets and billing need admin or receptionist. Give a
+new route its guard in `routes/routes.go`, and add a case to
+`services/e2e/roles_test.go` when it introduces a new rule.
+
 ### Updates
 
 Load the existing record, copy only the editable fields from the request,
@@ -222,8 +235,9 @@ Per service (see each `.env.example`): `SERVER_PORT`, `DB_HOST`, `DB_PORT`,
 every service: tokens are validated locally) and the URLs of the services it
 checks references in. client-service reads `APPOINTMENT_SERVICE_URL`,
 `MEDICAL_SERVICE_URL` and `BILLING_SERVICE_URL` to deliver events (and to
-ask billing before deleting a pet). auth-service also reads `JWT_ISSUER` and
-`JWT_TIMEOUT_HOURS`. The gateway reads
+ask billing before deleting a pet). auth-service also reads `JWT_ISSUER`,
+`JWT_TIMEOUT_HOURS`, and `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `ADMIN_NAME`
+(the admin account it creates at start-up if that email has no account). The gateway reads
 the service URLs and `CORS_ORIGINS` (comma-separated browser origins; empty
 or `*` allows any origin without credentials).
 

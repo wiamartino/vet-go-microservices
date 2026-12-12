@@ -60,8 +60,10 @@ func SetupRoutes(cfg *config.Config) *gin.Engine {
 	// so those prefixes are dispatched on their sub-resource segment.
 	api := router.Group("/api/v1")
 	{
-		// Auth Service routes (no auth required for login/register)
+		// Auth Service routes: login and token refresh, and staff accounts
+		// (admin only; auth-service checks the role).
 		mount(api, "/auth", authProxy.ProxyRequest)
+		mount(api, "/users", authProxy.ProxyRequest)
 
 		// Client Service routes (with cross-service nested resources)
 		mount(api, "/clients", dispatchBySubResource(clientProxy.ProxyRequest, map[string]gin.HandlerFunc{
@@ -92,9 +94,7 @@ func SetupRoutes(cfg *config.Config) *gin.Engine {
 	}
 
 	// Catch-all for unmatched routes
-	router.NoRoute(func(c *gin.Context) {
-		response.RespondWithError(c, http.StatusNotFound, "Route not found: "+c.Request.URL.Path)
-	})
+	router.NoRoute(response.RouteNotFound)
 
 	return router
 }

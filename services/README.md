@@ -8,7 +8,7 @@ The system is split into 5 microservices behind an API Gateway:
 
 ### Services
 
-1. **Auth Service** (Port 8081) - Users, login and JWT tokens
+1. **Auth Service** (Port 8081) - Staff accounts, roles, login and JWT tokens
 2. **Client Service** (Port 8082) - Clients, pets and allergies
 3. **Appointment Service** (Port 8083) - Appointments and veterinarians
 4. **Medical Service** (Port 8084) - Medical records, treatments, medications, vaccinations and surgeries
@@ -81,25 +81,41 @@ go run main.go
 ## API Documentation
 
 All requests go through the API Gateway at `http://localhost:8080`. Every
-route except register and login needs an `Authorization: Bearer <token>`
-header; the token comes from login.
+route except login needs an `Authorization: Bearer <token>` header; the
+token comes from login. Accounts are for clinic staff only and carry one
+role: `admin`, `veterinarian` or `receptionist`. Every role can read
+everything; what each may change is listed in ARCHITECTURE.md
+(Authorization). A forbidden request answers 403.
 
 Every service, and the gateway itself, answers in the same shape. Success:
 `{"status": "success", "data": ...}`, with 201 for creates and 204 (no body)
 for deletes. Errors: `{"status": "error", "code": ..., "message": ...}`,
 with a status that says what went
 wrong: 400 invalid input or a reference to a record that doesn't exist, 401
-missing or invalid token, 404 the addressed record doesn't exist, 409 the
+missing or invalid token, 403 the role may not do this, 404 the addressed record doesn't exist, 409 the
 change conflicts with the record's state, 502 another service couldn't be
 reached.
 
 #### Authentication (auth-service)
 
 ```
-POST   /api/v1/auth/register              Register (always as role "user")
 POST   /api/v1/auth/login                 Log in and get a JWT
-POST   /api/v1/auth/refresh               Refresh a JWT
+POST   /api/v1/auth/refresh               New JWT with the account's current role
+GET    /api/v1/auth/validate              Check a token
 ```
+
+#### Staff accounts (auth-service, admin only)
+
+```
+GET    /api/v1/users                      List accounts
+GET    /api/v1/users/:id                  Get an account
+POST   /api/v1/users                      Create (role defaults to receptionist; duplicate email: 409)
+PATCH  /api/v1/users/:id/role             Change role, body {"role": ...} (last admin: 409)
+DELETE /api/v1/users/:id                  Delete (own account or last admin: 409)
+```
+
+The first admin is created at start-up from `ADMIN_EMAIL` and
+`ADMIN_PASSWORD`. There is no public sign-up.
 
 #### Clients, pets and allergies (client-service)
 
@@ -280,11 +296,12 @@ make test-e2e
 make test-e2e-local
 ```
 
-The end-to-end test (`services/e2e`) walks through a clinic visit: register
-and log in, client and pet, allergies, a veterinarian and an appointment, a
+The end-to-end test (`services/e2e`) walks through a clinic visit: admin
+login, client and pet, allergies, a veterinarian and an appointment, a
 medical record with treatments and medications, a vaccination and a surgery
 through their workflows, and an invoice paid in full. It checks the
-cross-service lookups and the deletion rules along the way.
+cross-service lookups and the deletion rules along the way. A second test
+creates a receptionist and a veterinarian and checks what each role may do.
 
 ### Monitoring
 
