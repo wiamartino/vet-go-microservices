@@ -79,7 +79,7 @@ services/<name>/
 │   ├── database/     # connection and migrations
 │   └── repositories/ # GORM implementations of the domain interfaces
 ├── controllers/      # Gin handlers; respondError helper
-├── middlewares/      # auth (token check via auth-service)
+├── middlewares/      # auth: local token check via shared/auth
 ├── routes/           # route registration
 ├── main.go           # wiring: config, DB, repositories, services, routes
 ├── Dockerfile
@@ -205,9 +205,10 @@ and the docs.
 ## Environment variables
 
 Per service (see each `.env.example`): `SERVER_PORT`, `DB_HOST`, `DB_PORT`,
-`DB_USER`, `DB_PASSWORD`, `DB_NAME`, `AUTH_SERVICE_URL` and the URLs of the
-services it checks references in. auth-service also reads
-`JWT_SECRET_KEY`, `JWT_ISSUER` and `JWT_TIMEOUT_HOURS`. The gateway reads
+`DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET_KEY` (the same secret in
+every service: tokens are validated locally) and the URLs of the services it
+checks references in. auth-service also reads `JWT_ISSUER` and
+`JWT_TIMEOUT_HOURS`. The gateway reads
 the service URLs and `CORS_ORIGINS` (comma-separated browser origins; empty
 or `*` allows any origin without credentials).
 

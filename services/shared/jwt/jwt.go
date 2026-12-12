@@ -54,11 +54,21 @@ func GenerateToken(userID uint, email, role string) (string, error) {
 	return token.SignedString([]byte(secretKey))
 }
 
-// ValidateToken validates a JWT token and returns claims
+// ValidateToken validates a JWT token with the JWT_SECRET_KEY from the
+// environment and returns its claims.
 func ValidateToken(tokenString string) (*Claims, error) {
 	secretKey := os.Getenv("JWT_SECRET_KEY")
 	if secretKey == "" {
 		return nil, errors.New("JWT_SECRET_KEY not set")
+	}
+	return ParseToken(tokenString, secretKey)
+}
+
+// ParseToken validates a JWT token signed with secretKey and returns its
+// claims. It accepts only HS256 tokens that carry an expiry.
+func ParseToken(tokenString, secretKey string) (*Claims, error) {
+	if secretKey == "" {
+		return nil, errors.New("empty JWT secret")
 	}
 
 	claims := &Claims{}

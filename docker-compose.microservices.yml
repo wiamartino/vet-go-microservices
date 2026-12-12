@@ -140,15 +140,12 @@ services:
       DB_SSLMODE: disable
       DB_TIMEZONE: UTC
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY - see .env.microservices.example}
-      AUTH_SERVICE_URL: http://auth-service:8081
       SERVER_PORT: 8082
       LOG_LEVEL: info
       LOG_FORMAT: json
     depends_on:
       client-db:
         condition: service_healthy
-      auth-service:
-        condition: service_started
     networks:
       - vet-go-network
     restart: unless-stopped
@@ -169,7 +166,6 @@ services:
       DB_SSLMODE: disable
       DB_TIMEZONE: UTC
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY - see .env.microservices.example}
-      AUTH_SERVICE_URL: http://auth-service:8081
       CLIENT_SERVICE_URL: http://client-service:8082
       SERVER_PORT: 8083
       LOG_LEVEL: info
@@ -177,8 +173,6 @@ services:
     depends_on:
       appointment-db:
         condition: service_healthy
-      auth-service:
-        condition: service_started
       client-service:
         condition: service_started
     networks:
@@ -201,7 +195,6 @@ services:
       DB_SSLMODE: disable
       DB_TIMEZONE: UTC
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY - see .env.microservices.example}
-      AUTH_SERVICE_URL: http://auth-service:8081
       CLIENT_SERVICE_URL: http://client-service:8082
       APPOINTMENT_SERVICE_URL: http://appointment-service:8083
       SERVER_PORT: 8084
@@ -210,8 +203,6 @@ services:
     depends_on:
       medical-db:
         condition: service_healthy
-      auth-service:
-        condition: service_started
       client-service:
         condition: service_started
       appointment-service:
@@ -236,7 +227,6 @@ services:
       DB_SSLMODE: disable
       DB_TIMEZONE: UTC
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY - see .env.microservices.example}
-      AUTH_SERVICE_URL: http://auth-service:8081
       CLIENT_SERVICE_URL: http://client-service:8082
       APPOINTMENT_SERVICE_URL: http://appointment-service:8083
       MEDICAL_SERVICE_URL: http://medical-service:8084
@@ -246,8 +236,6 @@ services:
     depends_on:
       billing-db:
         condition: service_healthy
-      auth-service:
-        condition: service_started
       client-service:
         condition: service_started
       appointment-service:
