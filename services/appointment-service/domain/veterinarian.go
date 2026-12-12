@@ -19,7 +19,7 @@ type Veterinarian struct {
 	UpdatedAt       time.Time `json:"updated_at,omitempty"`
 
 	// Relationships
-	Appointments []Appointment `gorm:"foreignKey:VeterinarianID" json:"appointments,omitempty"`
+	Appointments []Appointment `gorm:"foreignKey:VeterinarianID" json:"appointments,omitempty" binding:"-"`
 }
 
 // VeterinarianRepository defines methods for veterinarian data access
@@ -30,6 +30,9 @@ type VeterinarianRepository interface {
 	FindBySpecialty(specialty string) ([]Veterinarian, error)
 	Create(vet *Veterinarian) error
 	Update(vet *Veterinarian) error
+	// FindConflicting returns another veterinarian (not excludeID) that
+	// already uses email or licenseNumber, or ErrNotFound if none does.
+	FindConflicting(email, licenseNumber string, excludeID uint) (Veterinarian, error)
 	Delete(id uint) error
 }
 

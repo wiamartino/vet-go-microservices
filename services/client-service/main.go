@@ -38,7 +38,7 @@ func main() {
 	allergyRepo := repositories.NewAllergyRepository(db)
 
 	// Initialize services
-	clientService := application.NewClientService(clientRepo)
+	clientService := application.NewClientService(clientRepo, petRepo)
 	petService := application.NewPetService(petRepo, clientRepo)
 	allergyService := application.NewAllergyService(allergyRepo, petRepo)
 

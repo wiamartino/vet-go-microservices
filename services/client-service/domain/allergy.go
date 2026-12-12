@@ -15,6 +15,14 @@ const (
 	AllergySeverityFatal    AllergySeverity = "fatal"
 )
 
+// ValidAllergySeverities lists every AllergySeverity.
+var ValidAllergySeverities = map[AllergySeverity]bool{
+	AllergySeverityMild:     true,
+	AllergySeverityModerate: true,
+	AllergySeveritySevere:   true,
+	AllergySeverityFatal:    true,
+}
+
 // AllergyType represents the type of allergy
 type AllergyType string
 
@@ -25,6 +33,15 @@ const (
 	AllergyTypeInsect      AllergyType = "insect"
 	AllergyTypeOther       AllergyType = "other"
 )
+
+// ValidAllergyTypes lists every AllergyType.
+var ValidAllergyTypes = map[AllergyType]bool{
+	AllergyTypeFood:        true,
+	AllergyTypeMedication:  true,
+	AllergyTypeEnvironment: true,
+	AllergyTypeInsect:      true,
+	AllergyTypeOther:       true,
+}
 
 // Allergy represents a pet allergy
 type Allergy struct {
@@ -48,6 +65,7 @@ type AllergyRepository interface {
 	FindByID(id uint) (Allergy, error)
 	FindByPetID(petID uint) ([]Allergy, error)
 	FindActiveByPetID(petID uint) ([]Allergy, error)
+	FindBySeverity(severity AllergySeverity) ([]Allergy, error)
 	Create(allergy *Allergy) error
 	Update(allergy *Allergy) error
 	Delete(id uint) error

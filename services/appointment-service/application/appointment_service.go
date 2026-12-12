@@ -1,74 +1,21 @@
 package application
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"os"
 	"time"
 
-	"github.com/sirupsen/logrus"
-
 	"github.com/vet-go/appointment-service/domain"
-	"github.com/vet-go/shared/httpclient"
 )
 
 type AppointmentService struct {
-	repo          domain.AppointmentRepository
-	clientService string
+	repo    domain.AppointmentRepository
+	vetRepo domain.VeterinarianRepository
+	pets    PetChecker
+	now     func() time.Time
 }
 
-func NewAppointmentService(repo domain.AppointmentRepository) *AppointmentService {
-	clientServiceURL := os.Getenv("CLIENT_SERVICE_URL")
-	if clientServiceURL == "" {
-		clientServiceURL = "http://localhost:8082"
-	}
-
-	return &AppointmentService{
-		repo:          repo,
-		clientService: clientServiceURL,
-	}
-}
-
-// validatePetAndClient validates that the pet and client exist via Client Service
-func (s *AppointmentService) validatePetAndClient(petID, clientID uint) error {
-	client := httpclient.NewHTTPClient()
-
-	// Validate Pet exists
-	petURL := fmt.Sprintf("%s/api/v1/pets/%d", s.clientService, petID)
-	petReq, err := http.NewRequest("GET", petURL, nil)
-	if err != nil {
-		return fmt.Errorf("failed to create pet validation request: %w", err)
-	}
-
-	petResp, err := client.Do(petReq)
-	if err != nil {
-		logrus.WithError(err).Error("Failed to validate pet with client service")
-		return errors.New("client service unavailable")
-	}
-	defer petResp.Body.Close()
-
-	if petResp.StatusCode != http.StatusOK {
-		return fmt.Errorf("pet with ID %d not found", petID)
-	}
-
-	// Parse pet response to verify it belongs to the client
-	var petData struct {
-		Data struct {
-			ClientID uint `json:"client_id"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(petResp.Body).Decode(&petData); err != nil {
-		logrus.WithError(err).Error("Failed to parse pet response")
-		return errors.New("failed to validate pet")
-	}
-
-	if petData.Data.ClientID != clientID {
-		return fmt.Errorf("pet %d does not belong to client %d", petID, clientID)
-	}
-
-	return nil
+func NewAppointmentService(repo domain.AppointmentRepository, vetRepo domain.VeterinarianRepository, pets PetChecker) *AppointmentService {
+	return &AppointmentService{repo: repo, vetRepo: vetRepo, pets: pets, now: time.Now}
 }
 
 func (s *AppointmentService) FindAll() ([]domain.Appointment, error) {
@@ -76,124 +23,143 @@ func (s *AppointmentService) FindAll() ([]domain.Appointment, error) {
 }
 
 func (s *AppointmentService) FindByID(id uint) (domain.Appointment, error) {
-	if id == 0 {
-		return domain.Appointment{}, errors.New("invalid appointment ID")
-	}
-	return s.repo.FindByID(id)
+	appointment, err := s.repo.FindByID(id)
+	return appointment, mapNotFound(err, "appointment")
 }
 
 func (s *AppointmentService) FindByPetID(petID uint) ([]domain.Appointment, error) {
-	if petID == 0 {
-		return nil, errors.New("invalid pet ID")
-	}
 	return s.repo.FindByPetID(petID)
 }
 
 func (s *AppointmentService) FindByClientID(clientID uint) ([]domain.Appointment, error) {
-	if clientID == 0 {
-		return nil, errors.New("invalid client ID")
-	}
 	return s.repo.FindByClientID(clientID)
 }
 
 func (s *AppointmentService) FindByVeterinarianID(vetID uint) ([]domain.Appointment, error) {
-	if vetID == 0 {
-		return nil, errors.New("invalid veterinarian ID")
+	if _, err := s.vetRepo.FindByID(vetID); err != nil {
+		return nil, mapNotFound(err, "veterinarian")
 	}
 	return s.repo.FindByVeterinarianID(vetID)
 }
 
 func (s *AppointmentService) FindByDateRange(start, end time.Time) ([]domain.Appointment, error) {
 	if start.After(end) {
-		return nil, errors.New("start date must be before end date")
+		return nil, badRequest("start must not be after end")
 	}
 	return s.repo.FindByDateRange(start, end)
 }
 
 func (s *AppointmentService) FindByStatus(status domain.AppointmentStatus) ([]domain.Appointment, error) {
+	if !domain.ValidStatuses[status] {
+		return nil, badRequest("invalid appointment status")
+	}
 	return s.repo.FindByStatus(status)
 }
 
-func (s *AppointmentService) Create(appointment *domain.Appointment) error {
-	// Validation
-	if appointment.PetID == 0 {
-		return errors.New("pet ID is required")
-	}
-	if appointment.ClientID == 0 {
-		return errors.New("client ID is required")
-	}
-	if appointment.VeterinarianID == 0 {
-		return errors.New("veterinarian ID is required")
-	}
-	if appointment.AppointmentDate.IsZero() {
-		return errors.New("appointment date is required")
-	}
-	if appointment.Reason == "" {
-		return errors.New("reason is required")
-	}
-
-	// Validate appointment is in the future
-	if appointment.AppointmentDate.Before(time.Now()) {
-		return errors.New("appointment date must be in the future")
-	}
-
-	// Validate pet and client exist
-	if err := s.validatePetAndClient(appointment.PetID, appointment.ClientID); err != nil {
+// checkVet requires an existing, active veterinarian.
+func (s *AppointmentService) checkVet(vetID uint) error {
+	vet, err := s.vetRepo.FindByID(vetID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return badRequest("veterinarian not found")
+		}
 		return err
 	}
+	if !vet.IsActive {
+		return badRequest("veterinarian is not active")
+	}
+	return nil
+}
 
-	// Set default status if not provided
+func (s *AppointmentService) Create(appointment *domain.Appointment, authHeader string) error {
+	if !appointment.AppointmentDate.After(s.now()) {
+		return badRequest("appointment date must be in the future")
+	}
 	if appointment.Status == "" {
 		appointment.Status = domain.StatusScheduled
 	}
-
-	return s.repo.Create(appointment)
+	if appointment.Status != domain.StatusScheduled && appointment.Status != domain.StatusConfirmed {
+		return badRequest("a new appointment must be scheduled or confirmed")
+	}
+	if err := s.checkVet(appointment.VeterinarianID); err != nil {
+		return err
+	}
+	if err := s.pets.CheckPetOwner(appointment.PetID, appointment.ClientID, authHeader); err != nil {
+		return err
+	}
+	appointment.ID = 0
+	if err := s.repo.Create(appointment); err != nil {
+		return err
+	}
+	return s.reload(appointment)
 }
 
-func (s *AppointmentService) Update(appointment *domain.Appointment) error {
-	// Validation
-	if appointment.ID == 0 {
-		return errors.New("invalid appointment ID")
-	}
-
-	// Check if exists
+// Update replaces an open appointment. Finished appointments (completed,
+// cancelled, no-show) are kept as history and can't be changed.
+func (s *AppointmentService) Update(appointment *domain.Appointment, authHeader string) error {
 	existing, err := s.repo.FindByID(appointment.ID)
 	if err != nil {
-		return errors.New("appointment not found")
+		return mapNotFound(err, "appointment")
 	}
-
-	// Prevent updating completed or cancelled appointments
-	if existing.Status == domain.StatusCompleted || existing.Status == domain.StatusCancelled {
-		return fmt.Errorf("cannot update appointment with status %s", existing.Status)
+	if existing.Status.IsFinal() {
+		return conflict("cannot update an appointment that is " + string(existing.Status))
 	}
+	if appointment.Status == "" {
+		appointment.Status = existing.Status
+	}
+	if !appointment.AppointmentDate.Equal(existing.AppointmentDate) && !appointment.AppointmentDate.After(s.now()) {
+		return badRequest("appointment date must be in the future")
+	}
+	if appointment.VeterinarianID != existing.VeterinarianID {
+		if err := s.checkVet(appointment.VeterinarianID); err != nil {
+			return err
+		}
+	}
+	if appointment.PetID != existing.PetID || appointment.ClientID != existing.ClientID {
+		if err := s.pets.CheckPetOwner(appointment.PetID, appointment.ClientID, authHeader); err != nil {
+			return err
+		}
+	}
+	appointment.CreatedAt = existing.CreatedAt
+	if err := s.repo.Update(appointment); err != nil {
+		return err
+	}
+	return s.reload(appointment)
+}
 
-	return s.repo.Update(appointment)
+// UpdateStatus moves an open appointment to a new status.
+func (s *AppointmentService) UpdateStatus(id uint, status domain.AppointmentStatus) (domain.Appointment, error) {
+	if !domain.ValidStatuses[status] {
+		return domain.Appointment{}, badRequest("invalid appointment status")
+	}
+	appointment, err := s.repo.FindByID(id)
+	if err != nil {
+		return domain.Appointment{}, mapNotFound(err, "appointment")
+	}
+	if appointment.Status.IsFinal() {
+		return domain.Appointment{}, conflict("cannot change the status of an appointment that is " + string(appointment.Status))
+	}
+	appointment.Status = status
+	if err := s.repo.Update(&appointment); err != nil {
+		return domain.Appointment{}, err
+	}
+	return appointment, nil
 }
 
 func (s *AppointmentService) Delete(id uint) error {
-	if id == 0 {
-		return errors.New("invalid appointment ID")
+	if _, err := s.repo.FindByID(id); err != nil {
+		return mapNotFound(err, "appointment")
 	}
-
-	// Check if exists
-	_, err := s.repo.FindByID(id)
-	if err != nil {
-		return errors.New("appointment not found")
-	}
-
 	return s.repo.Delete(id)
 }
 
-func (s *AppointmentService) UpdateStatus(id uint, status domain.AppointmentStatus) error {
-	if id == 0 {
-		return errors.New("invalid appointment ID")
-	}
-
-	appointment, err := s.repo.FindByID(id)
+// reload refreshes appointment from the store so responses include the
+// veterinarian and server-set fields.
+func (s *AppointmentService) reload(appointment *domain.Appointment) error {
+	fresh, err := s.repo.FindByID(appointment.ID)
 	if err != nil {
-		return errors.New("appointment not found")
+		return err
 	}
-
-	appointment.Status = status
-	return s.repo.Update(&appointment)
+	*appointment = fresh
+	return nil
 }

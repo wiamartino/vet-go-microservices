@@ -61,6 +61,17 @@ func TestGatewayRoutesToOwningService(t *testing.T) {
 		{"GET", "/api/v1/appointments/range", "appointment"},
 		{"GET", "/api/v1/veterinarians/2/appointments", "appointment"},
 		{"GET", "/api/v1/medical-records/1", "medical"},
+		{"GET", "/api/v1/pets/3/vaccinations", "medical"},
+		{"GET", "/api/v1/pets/3/surgeries", "medical"},
+		{"GET", "/api/v1/treatments", "medical"},
+		{"POST", "/api/v1/treatments", "medical"},
+		{"PUT", "/api/v1/medications/4", "medical"},
+		{"GET", "/api/v1/vaccinations/due", "medical"},
+		{"PATCH", "/api/v1/vaccinations/4/complete", "medical"},
+		{"GET", "/api/v1/surgeries/scheduled", "medical"},
+		{"PATCH", "/api/v1/surgeries/4/start", "medical"},
+		{"GET", "/api/v1/allergies/severity", "client"},
+		{"PATCH", "/api/v1/allergies/4/deactivate", "client"},
 		{"GET", "/api/v1/invoices", "billing"},
 		{"POST", "/api/v1/payments", "billing"},
 	}
@@ -83,17 +94,6 @@ func TestGatewayRoutesToOwningService(t *testing.T) {
 				t.Fatalf("body = %q, want prefix %q", w.Body.String(), want)
 			}
 		})
-	}
-}
-
-func TestGatewayUnimplementedResources(t *testing.T) {
-	router := setupGateway(t)
-	for _, p := range []string{"/api/v1/treatments", "/api/v1/medications/1", "/api/v1/vaccinations/due", "/api/v1/surgeries"} {
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
-		if w.Code != http.StatusNotImplemented {
-			t.Errorf("%s: status = %d, want 501", p, w.Code)
-		}
 	}
 }
 
