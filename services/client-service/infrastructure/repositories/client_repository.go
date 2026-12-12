@@ -1,6 +1,9 @@
 package repositories
 
 import (
+	"errors"
+
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/vet-go/client-service/domain"
@@ -30,7 +33,7 @@ func (r *ClientRepository) FindAll() ([]domain.Client, error) {
 func (r *ClientRepository) FindByID(id uint) (domain.Client, error) {
 	var client domain.Client
 	if err := r.db.First(&client, id).Error; err != nil {
-		return domain.Client{}, err
+		return domain.Client{}, mapErr(err)
 	}
 	return client, nil
 }
@@ -39,7 +42,7 @@ func (r *ClientRepository) FindByID(id uint) (domain.Client, error) {
 func (r *ClientRepository) FindByEmail(email string) (domain.Client, error) {
 	var client domain.Client
 	if err := r.db.Where("email = ?", email).First(&client).Error; err != nil {
-		return domain.Client{}, err
+		return domain.Client{}, mapErr(err)
 	}
 	return client, nil
 }
@@ -57,4 +60,12 @@ func (r *ClientRepository) Update(client *domain.Client) error {
 // Delete deletes a client
 func (r *ClientRepository) Delete(id uint) error {
 	return r.db.Delete(&domain.Client{}, id).Error
+}
+
+// mapErr converts GORM's not-found error into domain.ErrNotFound.
+func mapErr(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrNotFound
+	}
+	return err
 }
