@@ -97,6 +97,49 @@ func TestGatewayRoutesToOwningService(t *testing.T) {
 	}
 }
 
+func TestGatewaySendsOnlyItsOwnCORSHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	// A backend that sets its own CORS headers, as every service does.
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Expose-Headers", "Content-Length")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success"}`))
+	}))
+	t.Cleanup(backend.Close)
+	u := backend.URL
+
+	for _, origins := range []string{"", "http://localhost:4200"} {
+		t.Run("CORS_ORIGINS="+origins, func(t *testing.T) {
+			t.Setenv("CORS_ORIGINS", origins)
+			router := SetupRoutes(&config.Config{
+				AuthServiceURL: u, ClientServiceURL: u, AppointmentServiceURL: u,
+				MedicalServiceURL: u, BillingServiceURL: u,
+			})
+
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", "/api/v1/clients", nil)
+			req.Header.Set("Origin", "http://localhost:4200")
+			router.ServeHTTP(w, req)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %q", w.Code, w.Body.String())
+			}
+			got := w.Header().Values("Access-Control-Allow-Origin")
+			want := "*"
+			if origins != "" {
+				want = origins
+			}
+			if len(got) != 1 || got[0] != want {
+				t.Fatalf("Access-Control-Allow-Origin = %q, want exactly [%q]", got, want)
+			}
+			if n := len(w.Header().Values("Access-Control-Expose-Headers")); n != 1 {
+				t.Fatalf("Access-Control-Expose-Headers sent %d times, want 1", n)
+			}
+		})
+	}
+}
+
 func TestGatewayBackendDownSendsSingleResponse(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	dead := httptest.NewServer(http.NotFoundHandler())
