@@ -114,6 +114,10 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY - see .env.microservices.example}
       JWT_ISSUER: vet-go-auth-service
       JWT_TIMEOUT_HOURS: 24
+      # First admin account, created at start-up if that email has no account.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL - see .env.microservices.example}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD - see .env.microservices.example}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrator}
       SERVER_PORT: 8081
       LOG_LEVEL: info
       LOG_FORMAT: json

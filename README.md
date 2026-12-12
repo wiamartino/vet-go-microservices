@@ -31,7 +31,7 @@ endpoint.
 Requires Docker with Docker Compose.
 
 ```bash
-cp .env.microservices.example .env   # then set JWT_SECRET_KEY and POSTGRES_PASSWORD
+cp .env.microservices.example .env   # then set JWT_SECRET_KEY, POSTGRES_PASSWORD, ADMIN_EMAIL and ADMIN_PASSWORD
 ```
 
 ```bash
@@ -47,19 +47,24 @@ make health    # every service should answer "healthy"
 ## Try it
 
 A short visit through the gateway, with [jq](https://jqlang.github.io/jq/)
-to carry IDs from one step to the next. Every route except register and
-login needs the token.
+to carry IDs from one step to the next. Every route except login needs the
+token. There is no public sign-up: auth-service creates the admin account
+from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, and the admin creates the
+other staff accounts.
 
 ```bash
 API=http://localhost:8080/api/v1
+set -a; . ./.env; set +a              # ADMIN_EMAIL and ADMIN_PASSWORD
 EMAIL="me-$(date +%s)@example.com"
 
-# Register and log in
-curl -s -X POST $API/auth/register -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"password123\",\"name\":\"Front Desk\"}" | jq -r .data.message
+# Log in as the admin
 TOKEN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"password123\"}" | jq -r .data.token)
+  -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" | jq -r .data.token)
 AUTH="Authorization: Bearer $TOKEN"
+
+# A receptionist account (roles: admin, veterinarian, receptionist)
+curl -s -X POST $API/users -H "$AUTH" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"password123\",\"name\":\"Front Desk\",\"role\":\"receptionist\"}" | jq -r .data.role
 
 # A client and their pet
 CLIENT=$(curl -s -X POST $API/clients -H "$AUTH" -H 'Content-Type: application/json' \

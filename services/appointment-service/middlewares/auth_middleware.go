@@ -7,7 +7,6 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/vet-go/shared/auth"
-	sharedErrors "github.com/vet-go/shared/errors"
 	"github.com/vet-go/shared/response"
 )
 
@@ -25,32 +24,8 @@ func AuthMiddleware() gin.HandlerFunc {
 	})
 }
 
-// RequireRole checks if the authenticated user has one of the required roles
+// RequireRole lets a request through only if the authenticated user has
+// one of roles (401 without a user, 403 otherwise).
 func RequireRole(roles ...string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		userRole, exists := c.Get("user_role")
-		if !exists {
-			response.RespondWithAppError(c, sharedErrors.NewUnauthorizedError("User role not found"))
-			c.Abort()
-			return
-		}
-
-		roleStr, ok := userRole.(string)
-		if !ok {
-			response.RespondWithAppError(c, sharedErrors.NewInternalError("Invalid user role"))
-			c.Abort()
-			return
-		}
-
-		// Check if user has one of the required roles
-		for _, role := range roles {
-			if roleStr == role {
-				c.Next()
-				return
-			}
-		}
-
-		response.RespondWithAppError(c, sharedErrors.NewForbiddenError("Insufficient permissions"))
-		c.Abort()
-	}
+	return auth.RequireRole(roles...)
 }

@@ -16,6 +16,8 @@ SERVICES_DIR=$(pwd)
 
 export PGHOST=${PGHOST:-localhost} PGPORT=${PGPORT:-5432} PGUSER=${PGUSER:-postgres} PGPASSWORD=${PGPASSWORD:-postgres}
 JWT_SECRET_KEY=${JWT_SECRET_KEY:-e2e-only-secret-key-at-least-32-characters}
+# auth-service creates this admin account at start-up; the test logs in with it.
+export ADMIN_EMAIL=${ADMIN_EMAIL:-admin@e2e.test} ADMIN_PASSWORD=${ADMIN_PASSWORD:-e2e-admin-password}
 
 WORK=$(mktemp -d)
 PIDS=()
@@ -46,7 +48,7 @@ start() { # name port db
 	env "${common[@]}" SERVER_PORT="$2" DB_NAME="$3" "$WORK/$1" >"$WORK/$1.log" 2>&1 &
 	PIDS+=($!)
 }
-start auth-service 8081 e2e_auth
+start auth-service 8081 e2e_auth  # gets ADMIN_EMAIL and ADMIN_PASSWORD from the environment
 start client-service 8082 e2e_client
 start appointment-service 8083 e2e_appointment
 start medical-service 8084 e2e_medical

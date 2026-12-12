@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "vet-go microservices API",
-    "description": "Every route of the API gateway, ordered as one clinic workflow. Run the folders top to bottom (or the whole collection): Login stores the token, and each create stores the new record's ID for later requests. Set baseUrl to your gateway (default http://localhost:8080/api/v1).",
+    "description": "Every route of the API gateway, ordered as one clinic workflow. Run the folders top to bottom (or the whole collection): the admin login stores the token, and each create stores the new record's ID for later requests. Set baseUrl to your gateway (default http://localhost:8080/api/v1) and adminEmail and adminPassword to the ADMIN_EMAIL and ADMIN_PASSWORD auth-service was started with.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -40,11 +40,27 @@
       "value": "http://localhost:8080/api/v1"
     },
     {
+      "key": "adminEmail",
+      "value": "admin@example.com"
+    },
+    {
+      "key": "adminPassword",
+      "value": "change-this-admin-password"
+    },
+    {
       "key": "runId",
       "value": ""
     },
     {
       "key": "token",
+      "value": ""
+    },
+    {
+      "key": "staffToken",
+      "value": ""
+    },
+    {
+      "key": "staffId",
       "value": ""
     },
     {
@@ -111,10 +127,10 @@
   "item": [
     {
       "name": "Auth (auth-service)",
-      "description": "Register and log in. Login stores the token used by every other request.",
+      "description": "There is no public sign-up: auth-service creates the first admin from ADMIN_EMAIL and ADMIN_PASSWORD, and the admin creates the other staff accounts. Login stores the admin's token, used by every other request unless it says otherwise.",
       "item": [
         {
-          "name": "Register",
+          "name": "Sign-up is closed",
           "request": {
             "method": "POST",
             "header": [
@@ -135,7 +151,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"user-{{runId}}@example.com\",\n  \"password\": \"password123\",\n  \"name\": \"Clinic User\"\n}",
+              "raw": "{\n  \"email\": \"walk-in-{{runId}}@example.com\",\n  \"password\": \"password123\",\n  \"name\": \"Walk In\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -152,14 +168,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Login",
+          "name": "Login with a wrong password is refused",
           "request": {
             "method": "POST",
             "header": [
@@ -180,7 +197,53 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"user-{{runId}}@example.com\",\n  \"password\": \"password123\"\n}",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"wrong-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -200,7 +263,8 @@
                   "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
                   "const body = pm.response.json();",
                   "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
-                  "pm.collectionVariables.set('token', body.data.token);"
+                  "pm.collectionVariables.set('token', body.data.token);",
+                  "pm.test('role is admin', () => pm.expect(body.data.role).to.eql('admin'));"
                 ]
               }
             }
@@ -235,7 +299,7 @@
           ]
         },
         {
-          "name": "Validate token (used internally by the services)",
+          "name": "Validate token",
           "request": {
             "method": "GET",
             "header": [],
@@ -257,6 +321,364 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Staff accounts (auth-service, admin only)",
+      "description": "Roles: admin (everything, including accounts and deletes), veterinarian (medical history, appointments, allergies) and receptionist (clients, pets, appointments, billing). Every role reads everything. A role change applies from the account's next login or token refresh.",
+      "item": [
+        {
+          "name": "Create staff account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"staff-{{runId}}@example.com\",\n  \"password\": \"password123\",\n  \"name\": \"Front Desk\",\n  \"role\": \"receptionist\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
+                  "pm.collectionVariables.set('staffId', body.data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create account with an unknown role is refused",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"bad-{{runId}}@example.com\",\n  \"password\": \"password123\",\n  \"name\": \"Bad Role\",\n  \"role\": \"owner\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List staff accounts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get staff account",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{staffId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{staffId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change role",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{staffId}}/role",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{staffId}}",
+                "role"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"veterinarian\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as the staff member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"staff-{{runId}}@example.com\",\n  \"password\": \"password123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "const body = pm.response.json();",
+                  "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
+                  "pm.collectionVariables.set('staffToken', body.data.token);",
+                  "pm.test('role is veterinarian', () => pm.expect(body.data.role).to.eql('veterinarian'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Veterinarian can't create a client",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"No\",\n  \"last_name\": \"Access\",\n  \"address\": \"1 Way\",\n  \"phone\": \"5550000000\",\n  \"email\": \"no-{{runId}}@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Veterinarian can't manage accounts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));",
+                  "pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete staff account",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{staffId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{staffId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
                 ]
               }
             }

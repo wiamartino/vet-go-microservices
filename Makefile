@@ -109,7 +109,8 @@ test:
 
 # End-to-end test through the gateway against the running compose stack.
 test-e2e:
-	@cd services/e2e && E2E_GATEWAY_URL=http://localhost:8080 go test -count=1 -v .
+	@set -a; [ ! -f .env ] || . ./.env; set +a; \
+	cd services/e2e && E2E_GATEWAY_URL=http://localhost:8080 go test -count=1 -v .
 
 # End-to-end test with every service run as a local process (no Docker);
 # needs a PostgreSQL server, see services/e2e/run_local.sh.
@@ -130,4 +131,6 @@ postman:
 
 # Runs every request of the collection, in order, against the running stack.
 test-postman:
-	npx --yes newman@6 run postman_collection.json
+	@set -a; [ ! -f .env ] || . ./.env; set +a; \
+	npx --yes newman@6 run postman_collection.json \
+		--env-var "adminEmail=$$ADMIN_EMAIL" --env-var "adminPassword=$$ADMIN_PASSWORD"

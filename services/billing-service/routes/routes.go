@@ -6,7 +6,9 @@ import (
 
 	"billing-service/controllers"
 	"billing-service/middlewares"
+	"github.com/vet-go/shared/auth"
 	"github.com/vet-go/shared/events"
+	"github.com/vet-go/shared/response"
 )
 
 func SetupRoutes(
@@ -15,6 +17,7 @@ func SetupRoutes(
 	eventHandlers map[string]events.HandlerFunc,
 ) *gin.Engine {
 	router := gin.Default()
+	router.NoRoute(response.RouteNotFound)
 
 	// CORS configuration
 	config := cors.DefaultConfig()
@@ -30,17 +33,20 @@ func SetupRoutes(
 		})
 	})
 
-	auth := middlewares.AuthMiddleware()
+	authenticate := middlewares.AuthMiddleware()
 
 	// Events from other services; not routed by the API gateway.
-	router.POST(events.Path, auth, middlewares.RequireRole(events.RoleService), events.Handler(eventHandlers))
+	router.POST(events.Path, authenticate, middlewares.RequireRole(events.RoleService), events.Handler(eventHandlers))
 
 	// API v1 routes
 	v1 := router.Group("/api/v1")
 	{
-		// Protected routes (require authentication)
+		// Every route needs a staff account. Invoices and payments are
+		// written by receptionists (and admins); deletes are admin only.
 		protected := v1.Group("")
-		protected.Use(auth)
+		protected.Use(authenticate, middlewares.RequireRole(auth.StaffRoles...))
+		frontDesk := middlewares.RequireRole(auth.RoleAdmin, auth.RoleReceptionist)
+		admin := middlewares.RequireRole(auth.RoleAdmin)
 		{
 			// Client routes
 			clients := protected.Group("/clients")
@@ -57,12 +63,12 @@ func SetupRoutes(
 			// Invoice routes
 			invoices := protected.Group("/invoices")
 			{
-				invoices.POST("", invoiceCtrl.CreateInvoice)
+				invoices.POST("", frontDesk, invoiceCtrl.CreateInvoice)
 				invoices.GET("", invoiceCtrl.GetAllInvoices)
 				invoices.GET("/:id", invoiceCtrl.GetInvoice)
-				invoices.PUT("/:id", invoiceCtrl.UpdateInvoice)
-				invoices.DELETE("/:id", invoiceCtrl.DeleteInvoice)
-				invoices.PATCH("/:id/cancel", invoiceCtrl.CancelInvoice)
+				invoices.PUT("/:id", frontDesk, invoiceCtrl.UpdateInvoice)
+				invoices.DELETE("/:id", admin, invoiceCtrl.DeleteInvoice)
+				invoices.PATCH("/:id/cancel", frontDesk, invoiceCtrl.CancelInvoice)
 				invoices.GET("/status/:status", invoiceCtrl.GetInvoicesByStatus)
 				invoices.GET("/overdue", invoiceCtrl.GetOverdueInvoices)
 
@@ -73,11 +79,11 @@ func SetupRoutes(
 			// Payment routes
 			payments := protected.Group("/payments")
 			{
-				payments.POST("", paymentCtrl.CreatePayment)
+				payments.POST("", frontDesk, paymentCtrl.CreatePayment)
 				payments.GET("", paymentCtrl.GetAllPayments)
 				payments.GET("/:id", paymentCtrl.GetPayment)
-				payments.PUT("/:id", paymentCtrl.UpdatePayment)
-				payments.DELETE("/:id", paymentCtrl.DeletePayment)
+				payments.PUT("/:id", frontDesk, paymentCtrl.UpdatePayment)
+				payments.DELETE("/:id", admin, paymentCtrl.DeletePayment)
 			}
 		}
 	}

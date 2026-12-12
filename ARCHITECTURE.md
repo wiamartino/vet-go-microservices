@@ -7,7 +7,7 @@ tested and deployed on its own (its own Go module and Dockerfile).
 | Service | Port | Owns | Database |
 |---|---|---|---|
 | api-gateway | 8080 | nothing: routes requests | none |
-| auth-service | 8081 | users, login, JWTs | auth_service_db |
+| auth-service | 8081 | staff accounts, roles, login, JWTs | auth_service_db |
 | client-service | 8082 | clients, pets, allergies | client_service_db |
 | appointment-service | 8083 | veterinarians, appointments | appointment_service_db |
 | medical-service | 8084 | medical records, treatments, medications, vaccinations, surgeries | medical_service_db |
@@ -39,11 +39,35 @@ handles CORS (`CORS_ORIGINS`) and does not authenticate requests itself.
 email, role and expiry. Every service checks the bearer token itself, with
 the middleware in `services/shared/auth` and the same `JWT_SECRET_KEY`
 auth-service signs with: no call to auth-service is made per request, so
-protected routes keep working while auth-service is down (only register,
-login and refresh need it). Tokens are self-contained and can't be revoked
+protected routes keep working while auth-service is down (only login,
+refresh and account management need it). Tokens are self-contained and can't be revoked
 before they expire (`JWT_TIMEOUT_HOURS`, 24 by default).
 `GET /api/v1/auth/validate` remains for clients that want to check a token.
-Self-registration always creates role `user`.
+
+**Authorization.** Only clinic staff have accounts, and there is no public
+sign-up. At start-up auth-service creates an admin from `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` if no account has that email; it never changes an existing
+account. The admin manages accounts at `/api/v1/users` (create, list, change
+role, delete). Each staff account has one role, and every service checks it
+with `RequireRole` from `services/shared/auth` on top of the token check:
+
+| | admin | veterinarian | receptionist |
+|---|---|---|---|
+| Read anything | yes | yes | yes |
+| Clients, pets: create, update | yes | | yes |
+| Allergies, appointments: create, update | yes | yes | yes |
+| Medical history (records, treatments, medications, vaccinations, surgeries) | yes | yes | |
+| Invoices, payments: create, update, cancel | yes | | yes |
+| Veterinarian profiles: create, update | yes | | |
+| Delete anything | yes | | |
+| Staff accounts | yes | | |
+
+A forbidden request answers 403. The role is read from the token, so a role
+change applies from the account's next login or token refresh; refresh
+reloads the account and refuses deleted ones. The last admin can't be
+demoted or deleted (409), and an admin can't delete their own account.
+Service tokens (role `service`) are accepted only by the internal events
+endpoint.
 
 ## Data ownership and references
 
@@ -118,8 +142,8 @@ Unexpected failures are logged and answered with a generic 500.
 
 Every service reads its settings from the environment; see
 `docker-compose.microservices.yml` and each service's `.env.example`.
-`JWT_SECRET_KEY` and `POSTGRES_PASSWORD` have no defaults: compose refuses to
-start without them (see `.env.microservices.example`). Schemas are created
+`JWT_SECRET_KEY`, `POSTGRES_PASSWORD`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` have
+no defaults: compose refuses to start without them (see `.env.microservices.example`). Schemas are created
 and upgraded by GORM migrations when each service starts.
 
 ## Known limitations
@@ -127,5 +151,6 @@ and upgraded by GORM migrations when each service starts.
 - **Delivered events are kept.** `outbox_messages` rows stay in
   client-service's database after delivery (one per subscriber per deleted
   pet); nothing prunes them yet.
-- **No role-based authorization.** Any logged-in user can read or change
-  any record; the role in the token isn't checked yet.
+- **Tokens can't be revoked.** A deleted account's token, or one with a
+  role that was since changed, keeps working until it expires
+  (`JWT_TIMEOUT_HOURS`); only refresh checks the account again.

@@ -45,6 +45,10 @@ func TestGatewayRoutesToOwningService(t *testing.T) {
 		method, path, wantBackend string
 	}{
 		{"POST", "/api/v1/auth/login", "auth"},
+		{"GET", "/api/v1/users", "auth"},
+		{"POST", "/api/v1/users", "auth"},
+		{"PATCH", "/api/v1/users/5/role", "auth"},
+		{"DELETE", "/api/v1/users/5", "auth"},
 		{"GET", "/api/v1/clients", "client"},
 		{"POST", "/api/v1/clients", "client"},
 		{"GET", "/api/v1/clients/7", "client"},

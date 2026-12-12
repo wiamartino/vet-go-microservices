@@ -36,6 +36,11 @@ func main() {
 	// Initialize services
 	userService := application.NewUserService(userRepo)
 
+	// First admin account, from the environment (see .env.example).
+	if err := userService.EnsureAdmin(os.Getenv("ADMIN_EMAIL"), os.Getenv("ADMIN_PASSWORD"), os.Getenv("ADMIN_NAME")); err != nil {
+		logrus.WithError(err).Fatal("Failed to create the admin account from ADMIN_EMAIL / ADMIN_PASSWORD")
+	}
+
 	// Initialize controllers
 	authController := controllers.NewAuthController(userService)
 
