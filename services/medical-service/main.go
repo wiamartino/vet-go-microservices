@@ -32,11 +32,24 @@ func main() {
 		logrus.WithError(err).Fatal("Failed to run migrations")
 	}
 
-	medicalRecordRepo := repositories.NewMedicalRecordRepository(db)
-	medicalRecordService := application.NewMedicalRecordService(medicalRecordRepo)
-	medicalRecordController := controllers.NewMedicalRecordController(medicalRecordService)
+	clientServiceURL := os.Getenv("CLIENT_SERVICE_URL")
+	if clientServiceURL == "" {
+		clientServiceURL = "http://localhost:8082"
+	}
+	appointmentServiceURL := os.Getenv("APPOINTMENT_SERVICE_URL")
+	if appointmentServiceURL == "" {
+		appointmentServiceURL = "http://localhost:8083"
+	}
+	refs := application.NewHTTPReferences(clientServiceURL, appointmentServiceURL)
 
-	router := routes.SetupRouter(medicalRecordController)
+	recordRepo := repositories.NewMedicalRecordRepository(db)
+	router := routes.SetupRouter(routes.Controllers{
+		MedicalRecords: controllers.NewMedicalRecordController(application.NewMedicalRecordService(recordRepo, refs)),
+		Treatments:     controllers.NewTreatmentController(application.NewTreatmentService(repositories.NewTreatmentRepository(db), recordRepo)),
+		Medications:    controllers.NewMedicationController(application.NewMedicationService(repositories.NewMedicationRepository(db), recordRepo)),
+		Vaccinations:   controllers.NewVaccinationController(application.NewVaccinationService(repositories.NewVaccinationRepository(db), recordRepo, refs)),
+		Surgeries:      controllers.NewSurgeryController(application.NewSurgeryService(repositories.NewSurgeryRepository(db), recordRepo, refs)),
+	})
 
 	port := os.Getenv("SERVER_PORT")
 	if port == "" {
