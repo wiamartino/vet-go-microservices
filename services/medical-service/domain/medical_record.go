@@ -30,9 +30,10 @@ type MedicalRecordRepository interface {
 	FindAll() ([]MedicalRecord, error)
 	FindByID(id uint) (MedicalRecord, error)
 	FindByPetID(petID uint) ([]MedicalRecord, error)
-	FindByAppointmentID(appointmentID uint) (MedicalRecord, error)
-	FindByDateRange(start, end time.Time) ([]MedicalRecord, error)
 	Create(record *MedicalRecord) error
 	Update(record *MedicalRecord) error
+	Exists(id uint) (bool, error)
+	// Delete removes the record together with its treatments and
+	// medications, and unlinks (but keeps) its vaccinations and surgeries.
 	Delete(id uint) error
 }
