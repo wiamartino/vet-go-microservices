@@ -160,7 +160,7 @@ func TestGatewayBackendDownSendsSingleResponse(t *testing.T) {
 			t.Fatalf("request %d: status = %d", i, w.Code)
 		}
 		// Exactly one JSON document must be written.
-		if n := strings.Count(w.Body.String(), `"success"`); n != 1 {
+		if n := strings.Count(w.Body.String(), `"status":"error"`); n != 1 {
 			t.Fatalf("request %d: expected one response body, got %q", i, w.Body.String())
 		}
 		if i >= 3 && w.Code != http.StatusServiceUnavailable {

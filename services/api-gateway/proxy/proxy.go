@@ -12,6 +12,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
 	"github.com/sony/gobreaker"
+
+	"github.com/vet-go/shared/response"
 )
 
 // ServiceProxy handles proxying requests to backend services
@@ -68,17 +70,11 @@ func (sp *ServiceProxy) ProxyRequest(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
 			logrus.WithError(err).Warn("Circuit breaker rejected request")
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"success": false,
-				"message": "Service temporarily unavailable",
-			})
+			response.RespondWithError(c, http.StatusServiceUnavailable, "Service temporarily unavailable")
 			return
 		}
 		logrus.WithError(err).Error("Proxy request failed")
-		c.JSON(http.StatusBadGateway, gin.H{
-			"success": false,
-			"message": "Failed to reach backend service",
-		})
+		response.RespondWithError(c, http.StatusBadGateway, "Failed to reach backend service")
 		return
 	}
 

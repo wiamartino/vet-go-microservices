@@ -13,11 +13,16 @@ def capture(var, key):
     return [
         "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
         "const body = pm.response.json();",
+        "pm.test('body is {status: success, data}', () => pm.expect(body.status).to.eql('success'));",
         f"pm.collectionVariables.set('{var}', body.data.{key});",
     ]
 
 def expect(code):
-    return [f"pm.test('status is {code}', () => pm.response.to.have.status({code}));"]
+    tests = [f"pm.test('status is {code}', () => pm.response.to.have.status({code}));"]
+    if code >= 400:
+        # Every service (and the gateway) answers errors as {status: "error", code, message}.
+        tests.append("pm.test('body is {status: error, message}', () => { const b = pm.response.json(); pm.expect(b.status).to.eql('error'); pm.expect(b.message).to.be.a('string'); });")
+    return tests
 
 def req(name, method, path, body=None, tests=None, auth=True, query=None):
     url_path = path.lstrip("/")
@@ -200,9 +205,9 @@ billing = folder("Invoices and payments (billing-service)", "", [
 cleanup = folder("Clean up (deletes what the run created)", "Run last. Deletion rules apply: a client with pets, a veterinarian with appointments and an invoice with payments can't be deleted (409).", [
     req("Delete invoice with payments is refused", "DELETE", "/invoices/{{invoiceId}}", tests=expect(409)),
     req("Delete pet with paid invoices is refused", "DELETE", "/pets/{{petId}}", tests=expect(409)),
-    req("Delete payment", "DELETE", "/payments/{{paymentId}}", tests=expect(200)),
-    req("Delete invoice", "DELETE", "/invoices/{{invoiceId}}", tests=expect(200)),
-    req("Delete cancelled invoice", "DELETE", "/invoices/{{consultationInvoiceId}}", tests=expect(200)),
+    req("Delete payment", "DELETE", "/payments/{{paymentId}}"),
+    req("Delete invoice", "DELETE", "/invoices/{{invoiceId}}"),
+    req("Delete cancelled invoice", "DELETE", "/invoices/{{consultationInvoiceId}}"),
     req("Delete treatment", "DELETE", "/treatments/{{treatmentId}}"),
     req("Delete medication", "DELETE", "/medications/{{medicationId}}"),
     req("Delete medical record", "DELETE", "/medical-records/{{recordId}}"),

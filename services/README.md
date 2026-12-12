@@ -84,8 +84,10 @@ All requests go through the API Gateway at `http://localhost:8080`. Every
 route except register and login needs an `Authorization: Bearer <token>`
 header; the token comes from login.
 
-Responses use `{"status": "success", "data": ...}` (billing uses
-`{"success": true, "data": ...}`). Errors carry a status that says what went
+Every service, and the gateway itself, answers in the same shape. Success:
+`{"status": "success", "data": ...}`, with 201 for creates and 204 (no body)
+for deletes. Errors: `{"status": "error", "code": ..., "message": ...}`,
+with a status that says what went
 wrong: 400 invalid input or a reference to a record that doesn't exist, 401
 missing or invalid token, 404 the addressed record doesn't exist, 409 the
 change conflicts with the record's state, 502 another service couldn't be

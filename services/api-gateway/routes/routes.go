@@ -9,6 +9,7 @@ import (
 	"api-gateway/config"
 	"api-gateway/middlewares"
 	"api-gateway/proxy"
+	"github.com/vet-go/shared/response"
 )
 
 // SetupRoutes configures all routes for the API Gateway
@@ -33,8 +34,7 @@ func SetupRoutes(cfg *config.Config) *gin.Engine {
 
 	// Service status endpoint
 	router.GET("/api/status", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
+		response.RespondWithOK(c, gin.H{
 			"services": gin.H{
 				"auth":        cfg.AuthServiceURL,
 				"client":      cfg.ClientServiceURL,
@@ -93,11 +93,7 @@ func SetupRoutes(cfg *config.Config) *gin.Engine {
 
 	// Catch-all for unmatched routes
 	router.NoRoute(func(c *gin.Context) {
-		c.JSON(http.StatusNotFound, gin.H{
-			"success": false,
-			"message": "Route not found",
-			"path":    c.Request.URL.Path,
-		})
+		response.RespondWithError(c, http.StatusNotFound, "Route not found: "+c.Request.URL.Path)
 	})
 
 	return router

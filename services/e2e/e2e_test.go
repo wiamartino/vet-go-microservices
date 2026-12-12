@@ -66,7 +66,32 @@ func (a *api) do(method, path string, body interface{}) result {
 	raw, _ := io.ReadAll(resp.Body)
 	res := result{code: resp.StatusCode, raw: string(raw)}
 	_ = json.Unmarshal(raw, &res.body)
+	if path != "/health" {
+		a.checkEnvelope(method, path, res)
+	}
 	return res
+}
+
+// checkEnvelope fails the test unless the response uses the envelope every
+// service and the gateway share: 204 with no body, {"status": "success",
+// "data": ...} for other successes, {"status": "error", "message": ...} for
+// errors.
+func (a *api) checkEnvelope(method, path string, res result) {
+	a.t.Helper()
+	switch {
+	case res.code == http.StatusNoContent:
+		if res.raw != "" {
+			a.t.Fatalf("%s %s: 204 with a body: %s", method, path, res.raw)
+		}
+	case res.code < 300:
+		if res.body["status"] != "success" {
+			a.t.Fatalf("%s %s: %d without {\"status\": \"success\"}: %s", method, path, res.code, res.raw)
+		}
+	default:
+		if res.body["status"] != "error" || res.body["message"] == nil {
+			a.t.Fatalf("%s %s: %d without {\"status\": \"error\", \"message\"}: %s", method, path, res.code, res.raw)
+		}
+	}
 }
 
 // expect performs a request and fails the test unless it gets want.
@@ -307,6 +332,20 @@ func TestClinicWorkflowThroughGateway(t *testing.T) {
 	if paid := a.expect(http.StatusOK, "GET", fmt.Sprintf("/api/v1/invoices/%d", invoiceID), nil).data(); field(paid, "status") != "paid" {
 		t.Fatalf("invoice after full payment: status %v", paid["status"])
 	}
+
+	// Cancelling returns the invoice; an invoice without payments is deleted
+	// with 204, like every other resource.
+	extraID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/invoices", map[string]interface{}{
+		"client_id": clientID, "pet_id": petID, "issue_date": day(0), "due_date": day(30),
+		"items": []map[string]interface{}{{"description": "Nail trim", "item_type": "other", "quantity": 1, "unit_price": 15}},
+	}).data(), "id")
+	if cancelled := a.expect(http.StatusOK, "PATCH", fmt.Sprintf("/api/v1/invoices/%d/cancel", extraID), nil).data(); field(cancelled, "status") != "cancelled" {
+		t.Fatalf("cancel returned %v", cancelled)
+	}
+	a.expect(http.StatusNoContent, "DELETE", fmt.Sprintf("/api/v1/invoices/%d", extraID), nil)
+	a.expect(http.StatusNotFound, "GET", fmt.Sprintf("/api/v1/invoices/%d", extraID), nil)
+	a.expect(http.StatusNotFound, "GET", "/api/v1/payments/999999", nil)
+	a.expect(http.StatusNotFound, "GET", "/api/v1/no-such-route", nil)
 
 	// Deletion rules
 	a.expect(http.StatusConflict, "DELETE", fmt.Sprintf("/api/v1/clients/%d", clientID), nil)

@@ -1,7 +1,13 @@
 # Build stage
-FROM golang:1.23-alpine AS builder
+FROM golang:1.24-alpine AS builder
 
-WORKDIR /app
+WORKDIR /build
+
+# Copy shared library first
+COPY shared/ /build/shared/
+
+# Set working directory to service
+WORKDIR /build/api-gateway
 
 # Copy service files
 COPY api-gateway/go.mod api-gateway/go.sum ./
@@ -23,7 +29,7 @@ RUN apk --no-cache add ca-certificates
 WORKDIR /root/
 
 # Copy the binary from builder
-COPY --from=builder /app/main .
+COPY --from=builder /build/api-gateway/main .
 
 # Expose port
 EXPOSE 8080
