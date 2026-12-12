@@ -40,6 +40,7 @@ func ConnectDatabase() (*DB, error) {
 		&domain.Client{},
 		&domain.Pet{},
 		&domain.Allergy{},
+		&domain.OutboxMessage{},
 	); err != nil {
 		return nil, fmt.Errorf("failed to migrate database: %w", err)
 	}

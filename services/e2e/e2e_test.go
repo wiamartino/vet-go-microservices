@@ -315,4 +315,67 @@ func TestClinicWorkflowThroughGateway(t *testing.T) {
 	if s := a.expect(http.StatusOK, "GET", fmt.Sprintf("/api/v1/surgeries/%d", surgeryID), nil).data(); s["medical_record_id"] != nil {
 		t.Fatalf("surgery should survive record deletion, unlinked: %v", s)
 	}
+
+	// Deleting a pet: refused while billing holds payments for it.
+	a.expect(http.StatusConflict, "DELETE", fmt.Sprintf("/api/v1/pets/%d", petID), nil)
+
+	// A second pet with data in every service, and an unpaid invoice...
+	pet2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/pets", map[string]interface{}{
+		"name": "Milo", "species": "Cat", "client_id": clientID,
+	}).data(), "pet_id")
+	allergy2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/allergies", map[string]interface{}{
+		"pet_id": pet2ID, "allergen": "Pollen", "allergy_type": "environment", "severity": "mild",
+	}).data(), "allergy_id")
+	appt2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/appointments", map[string]interface{}{
+		"pet_id": pet2ID, "client_id": clientID, "veterinarian_id": vetID,
+		"appointment_date": day(4), "reason": "Vaccination",
+	}).data(), "id")
+	record2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/medical-records", map[string]interface{}{
+		"pet_id": pet2ID, "date": day(0), "chief_complaint": "Sneezing",
+	}).data(), "id")
+	treatment2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/treatments", map[string]interface{}{
+		"medical_record_id": record2ID, "name": "Saline rinse", "date": day(0),
+	}).data(), "id")
+	vacc2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/vaccinations", map[string]interface{}{
+		"pet_id": pet2ID, "vaccine_name": "FVRCP", "next_due_date": day(10),
+	}).data(), "id")
+	surgery2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/surgeries", map[string]interface{}{
+		"pet_id": pet2ID, "veterinarian_id": vetID, "name": "Dental cleaning", "type": "dental", "surgery_date": day(6),
+	}).data(), "id")
+	invoice2ID := id(t, a.expect(http.StatusCreated, "POST", "/api/v1/invoices", map[string]interface{}{
+		"client_id": clientID, "pet_id": pet2ID, "issue_date": day(0), "due_date": day(30),
+		"items": []map[string]interface{}{{"description": "Consultation", "item_type": "consultation", "quantity": 1, "unit_price": 40}},
+	}).data(), "id")
+
+	// ...is deleted, and a pet.deleted event makes every service delete
+	// what it holds for it.
+	a.expect(http.StatusNoContent, "DELETE", fmt.Sprintf("/api/v1/pets/%d", pet2ID), nil)
+	a.expect(http.StatusNotFound, "GET", fmt.Sprintf("/api/v1/pets/%d", pet2ID), nil)
+	a.expect(http.StatusNotFound, "GET", fmt.Sprintf("/api/v1/allergies/%d", allergy2ID), nil)
+	gone := []string{
+		fmt.Sprintf("/api/v1/appointments/%d", appt2ID),
+		fmt.Sprintf("/api/v1/medical-records/%d", record2ID),
+		fmt.Sprintf("/api/v1/treatments/%d", treatment2ID),
+		fmt.Sprintf("/api/v1/vaccinations/%d", vacc2ID),
+		fmt.Sprintf("/api/v1/surgeries/%d", surgery2ID),
+		fmt.Sprintf("/api/v1/invoices/%d", invoice2ID),
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for _, path := range gone {
+		for {
+			res := a.do("GET", path, nil)
+			if res.code == http.StatusNotFound {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("GET %s after deleting the pet: status %d, want 404; body: %s", path, res.code, res.raw)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+
+	// The first pet's data is untouched.
+	a.expect(http.StatusOK, "GET", fmt.Sprintf("/api/v1/appointments/%d", apptID), nil)
+	a.expect(http.StatusOK, "GET", fmt.Sprintf("/api/v1/vaccinations/%d", vaccID), nil)
+	a.expect(http.StatusOK, "GET", fmt.Sprintf("/api/v1/invoices/%d", invoiceID), nil)
 }

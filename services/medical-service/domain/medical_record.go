@@ -36,4 +36,8 @@ type MedicalRecordRepository interface {
 	// Delete removes the record together with its treatments and
 	// medications, and unlinks (but keeps) its vaccinations and surgeries.
 	Delete(id uint) error
+	// DeleteAllForPet removes everything held for a pet: its medical
+	// records with their treatments and medications, its vaccinations and
+	// its surgeries, in one transaction.
+	DeleteAllForPet(petID uint) error
 }

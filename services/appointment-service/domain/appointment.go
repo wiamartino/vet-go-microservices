@@ -62,4 +62,5 @@ type AppointmentRepository interface {
 	Create(appointment *Appointment) error
 	Update(appointment *Appointment) error
 	Delete(id uint) error
+	DeleteByPetID(petID uint) (int64, error)
 }

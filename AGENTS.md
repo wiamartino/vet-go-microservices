@@ -152,6 +152,18 @@ refers to one, check it over HTTP with the caller's `Authorization` header
 forwarded and a timeout set; answer 400 if it doesn't exist and 502 if the
 service can't be reached. Never store a reference unchecked.
 
+### Events
+
+When a change in one service must be followed by others (today: a pet is
+deleted), publish an event from `services/shared/events` through
+client-service's outbox: store the `OutboxMessage`s in the same transaction
+as the change and call `Notify()`; never call the other services directly
+from the request. Subscribers register a handler for the event type with
+`events.Handler`, mounted at `events.Path` behind the auth middleware and
+`RequireRole(events.RoleService)`. Handlers must be idempotent (delivery is
+at least once) and return an error only when a retry can help. See the
+Events section of ARCHITECTURE.md.
+
 ### Updates
 
 Load the existing record, copy only the editable fields from the request,
@@ -207,7 +219,9 @@ and the docs.
 Per service (see each `.env.example`): `SERVER_PORT`, `DB_HOST`, `DB_PORT`,
 `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET_KEY` (the same secret in
 every service: tokens are validated locally) and the URLs of the services it
-checks references in. auth-service also reads `JWT_ISSUER` and
+checks references in. client-service reads `APPOINTMENT_SERVICE_URL`,
+`MEDICAL_SERVICE_URL` and `BILLING_SERVICE_URL` to deliver events (and to
+ask billing before deleting a pet). auth-service also reads `JWT_ISSUER` and
 `JWT_TIMEOUT_HOURS`. The gateway reads
 the service URLs and `CORS_ORIGINS` (comma-separated browser origins; empty
 or `*` allows any origin without credentials).

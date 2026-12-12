@@ -143,6 +143,21 @@ func (r *InvoiceRepository) Delete(id uint) error {
 	return r.db.Delete(&domain.Invoice{}, id).Error
 }
 
+// DeleteUnpaidByPetID implements domain.InvoiceRepository. Invoice items
+// are removed by the ON DELETE CASCADE foreign key.
+func (r *InvoiceRepository) DeleteUnpaidByPetID(petID uint) (deleted, kept int64, err error) {
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		hasPayments := tx.Model(&domain.Payment{}).Select("1").Where("payments.invoice_id = invoices.id")
+		res := tx.Where("pet_id = ? AND NOT EXISTS (?)", petID, hasPayments).Delete(&domain.Invoice{})
+		if res.Error != nil {
+			return res.Error
+		}
+		deleted = res.RowsAffected
+		return tx.Model(&domain.Invoice{}).Where("pet_id = ?", petID).Count(&kept).Error
+	})
+	return deleted, kept, err
+}
+
 func (r *InvoiceRepository) UpdateStatus(id uint, status string) error {
 	return r.db.Model(&domain.Invoice{}).Where("id = ?", id).Update("status", status).Error
 }

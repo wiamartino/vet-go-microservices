@@ -3,7 +3,10 @@ package application
 import (
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/vet-go/medical-service/domain"
+	"github.com/vet-go/shared/events"
 )
 
 // MedicalRecordService handles medical record business logic
@@ -84,4 +87,15 @@ func requireOptionalRecord(records domain.MedicalRecordRepository, id *uint) err
 		return nil
 	}
 	return requireRecord(records, *id)
+}
+
+// HandlePetDeleted deletes the medical history of a pet that client-service
+// deleted: records, treatments, medications, vaccinations and surgeries.
+// It is idempotent: a repeated event finds nothing to delete.
+func (s *MedicalRecordService) HandlePetDeleted(event events.Event) error {
+	if err := s.repo.DeleteAllForPet(event.PetID); err != nil {
+		return err
+	}
+	logrus.WithField("pet_id", event.PetID).Info("Deleted medical history of deleted pet")
+	return nil
 }

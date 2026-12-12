@@ -56,11 +56,17 @@ func (r *PetRepository) Update(pet *domain.Pet) error {
 }
 
 // Delete deletes a pet together with its allergies.
-func (r *PetRepository) Delete(id uint) error {
+func (r *PetRepository) Delete(id uint, outbox []domain.OutboxMessage) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("pet_id = ?", id).Delete(&domain.Allergy{}).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&domain.Pet{}, id).Error
+		if err := tx.Delete(&domain.Pet{}, id).Error; err != nil {
+			return err
+		}
+		if len(outbox) == 0 {
+			return nil
+		}
+		return tx.Create(&outbox).Error
 	})
 }

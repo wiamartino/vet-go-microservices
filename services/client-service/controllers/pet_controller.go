@@ -150,13 +150,16 @@ func (ctrl *PetController) UpdatePet(c *gin.Context) {
 }
 
 // @Summary Delete pet
-// @Description Delete a pet by ID
+// @Description Delete a pet and its allergies. Its appointments, medical history and unpaid invoices are then deleted by the other services. Refused with 409 if any of its invoices has payments.
 // @Tags Pets
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param id path int true "Pet ID"
 // @Success 204
+// @Failure 404 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{}
+// @Failure 502 {object} map[string]interface{}
 // @Router /pets/{id} [delete]
 func (ctrl *PetController) DeletePet(c *gin.Context) {
 	idParam := c.Param("id")
@@ -166,7 +169,7 @@ func (ctrl *PetController) DeletePet(c *gin.Context) {
 		return
 	}
 
-	if err := ctrl.service.Delete(uint(id)); err != nil {
+	if err := ctrl.service.Delete(uint(id), c.GetHeader("Authorization")); err != nil {
 		respondError(c, err, "Failed to delete pet")
 		return
 	}

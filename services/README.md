@@ -113,7 +113,9 @@ GET    /api/v1/pets                       List pets
 GET    /api/v1/pets/:id                   Get a pet
 POST   /api/v1/pets                       Create (client must exist: 400)
 PUT    /api/v1/pets/:id                   Update
-DELETE /api/v1/pets/:id                   Delete, with its allergies
+DELETE /api/v1/pets/:id                   Delete, with its allergies; the other services then delete its
+                                          appointments, medical history and unpaid invoices
+                                          (409 while any invoice has payments; 502 if billing is down)
 GET    /api/v1/pets/:id/allergies         A pet's allergies
 GET    /api/v1/pets/:id/allergies/active  A pet's active allergies
 

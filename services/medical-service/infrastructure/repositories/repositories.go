@@ -90,6 +90,26 @@ func (r *MedicalRecordRepository) Update(record *domain.MedicalRecord) error {
 	return save(r.db, record)
 }
 
+// DeleteAllForPet implements domain.MedicalRecordRepository.
+func (r *MedicalRecordRepository) DeleteAllForPet(petID uint) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		records := tx.Model(&domain.MedicalRecord{}).Select("id").Where("pet_id = ?", petID)
+		if err := tx.Where("medical_record_id IN (?)", records).Delete(&domain.Treatment{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("medical_record_id IN (?)", records).Delete(&domain.Medication{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("pet_id = ?", petID).Delete(&domain.Vaccination{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("pet_id = ?", petID).Delete(&domain.Surgery{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("pet_id = ?", petID).Delete(&domain.MedicalRecord{}).Error
+	})
+}
+
 func (r *MedicalRecordRepository) Delete(id uint) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("medical_record_id = ?", id).Delete(&domain.Treatment{}).Error; err != nil {
