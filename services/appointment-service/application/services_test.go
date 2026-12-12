@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vet-go/appointment-service/domain"
+	"github.com/vet-go/shared/events"
 )
 
 func requireStatus(t *testing.T, err error, status int) {
@@ -64,6 +65,16 @@ func (f *fakeAppointments) Create(a *domain.Appointment) error {
 }
 func (f *fakeAppointments) Update(a *domain.Appointment) error { f.rows[a.ID] = *a; return nil }
 func (f *fakeAppointments) Delete(id uint) error               { delete(f.rows, id); return nil }
+func (f *fakeAppointments) DeleteByPetID(petID uint) (int64, error) {
+	var n int64
+	for id, a := range f.rows {
+		if a.PetID == petID {
+			delete(f.rows, id)
+			n++
+		}
+	}
+	return n, nil
+}
 
 type fakeVets struct{ rows map[uint]domain.Veterinarian }
 
@@ -216,4 +227,24 @@ func TestHTTPPetCheckerForwardsAuth(t *testing.T) {
 	requireStatus(t, pets.CheckPetOwner(1, 8, "Bearer tok"), http.StatusBadRequest)
 	requireStatus(t, pets.CheckPetOwner(2, 7, "Bearer tok"), http.StatusBadRequest)
 	requireStatus(t, pets.CheckPetOwner(500, 7, "Bearer tok"), http.StatusBadGateway)
+}
+
+func TestPetDeletedRemovesOnlyThatPetsAppointments(t *testing.T) {
+	svc, appts, _ := fixture()
+	appts.rows[1] = domain.Appointment{ID: 1, PetID: 5}
+	appts.rows[2] = domain.Appointment{ID: 2, PetID: 5}
+	appts.rows[3] = domain.Appointment{ID: 3, PetID: 6}
+
+	event := events.New(events.PetDeleted)
+	event.PetID = 5
+	if err := svc.HandlePetDeleted(event); err != nil {
+		t.Fatal(err)
+	}
+	// Delivery is at least once: a repeat must succeed and change nothing.
+	if err := svc.HandlePetDeleted(event); err != nil {
+		t.Fatal(err)
+	}
+	if len(appts.rows) != 1 || appts.rows[3].PetID != 6 {
+		t.Fatalf("remaining appointments: %v", appts.rows)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"billing-service/domain"
+	"github.com/vet-go/shared/events"
 )
 
 // InvoiceService handles invoice business logic
@@ -322,4 +323,22 @@ func (s *PaymentService) UpdatePayment(id uint, updates domain.Payment) (domain.
 
 func (s *PaymentService) DeletePayment(id uint) error {
 	return mapNotFound(s.repo.Delete(id), "payment")
+}
+
+// HandlePetDeleted deletes the invoices of a pet that client-service
+// deleted. Invoices with payments are kept: client-service refuses to
+// delete such a pet, so one exists only if a payment raced the deletion,
+// and payment history must not be lost. It is idempotent.
+func (s *InvoiceService) HandlePetDeleted(event events.Event) error {
+	deleted, kept, err := s.repo.DeleteUnpaidByPetID(event.PetID)
+	if err != nil {
+		return err
+	}
+	log := logrus.WithFields(logrus.Fields{"pet_id": event.PetID, "deleted": deleted, "kept": kept})
+	if kept > 0 {
+		log.Warn("Deleted pet still has invoices with payments; kept them")
+		return nil
+	}
+	log.Info("Deleted invoices of deleted pet")
+	return nil
 }

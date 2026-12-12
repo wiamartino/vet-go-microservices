@@ -93,6 +93,10 @@ type InvoiceRepository interface {
 	ApplyUpdate(id uint, mutate InvoiceMutator) (Invoice, error)
 	Delete(id uint) error
 	UpdateStatus(id uint, status string) error
+	// DeleteUnpaidByPetID deletes the pet's invoices that have no payments
+	// (their items go with them) and reports how many were deleted and how
+	// many were kept because they have payments.
+	DeleteUnpaidByPetID(petID uint) (deleted, kept int64, err error)
 }
 
 type PaymentRepository interface {

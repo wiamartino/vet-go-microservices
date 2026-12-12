@@ -84,6 +84,14 @@ func (f *fakeRecords) Create(r *domain.MedicalRecord) error {
 	return nil
 }
 func (f *fakeRecords) Update(r *domain.MedicalRecord) error { f.rows[r.ID] = *r; return nil }
+func (f *fakeRecords) DeleteAllForPet(petID uint) error {
+	for id, r := range f.rows {
+		if r.PetID == petID {
+			delete(f.rows, id)
+		}
+	}
+	return nil
+}
 func (f *fakeRecords) Delete(id uint) error {
 	if _, ok := f.rows[id]; !ok {
 		return domain.ErrNotFound

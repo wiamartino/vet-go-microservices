@@ -6,11 +6,13 @@ import (
 
 	"billing-service/controllers"
 	"billing-service/middlewares"
+	"github.com/vet-go/shared/events"
 )
 
 func SetupRoutes(
 	invoiceCtrl *controllers.InvoiceController,
 	paymentCtrl *controllers.PaymentController,
+	eventHandlers map[string]events.HandlerFunc,
 ) *gin.Engine {
 	router := gin.Default()
 
@@ -28,12 +30,17 @@ func SetupRoutes(
 		})
 	})
 
+	auth := middlewares.AuthMiddleware()
+
+	// Events from other services; not routed by the API gateway.
+	router.POST(events.Path, auth, middlewares.RequireRole(events.RoleService), events.Handler(eventHandlers))
+
 	// API v1 routes
 	v1 := router.Group("/api/v1")
 	{
 		// Protected routes (require authentication)
 		protected := v1.Group("")
-		protected.Use(middlewares.AuthMiddleware())
+		protected.Use(auth)
 		{
 			// Client routes
 			clients := protected.Group("/clients")
