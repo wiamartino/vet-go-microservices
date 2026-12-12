@@ -70,6 +70,8 @@ func SetupRoutes(cfg *config.Config) *gin.Engine {
 		}))
 		mount(api, "/pets", dispatchBySubResource(clientProxy.ProxyRequest, map[string]gin.HandlerFunc{
 			"medical-records": medicalProxy.ProxyRequest,
+			"vaccinations":    medicalProxy.ProxyRequest,
+			"surgeries":       medicalProxy.ProxyRequest,
 			"appointments":    appointmentProxy.ProxyRequest,
 			"invoices":        billingProxy.ProxyRequest,
 		}))
@@ -80,12 +82,8 @@ func SetupRoutes(cfg *config.Config) *gin.Engine {
 		mount(api, "/veterinarians", appointmentProxy.ProxyRequest)
 
 		// Medical Service routes
-		mount(api, "/medical-records", medicalProxy.ProxyRequest)
-
-		// Not yet implemented by any microservice (they exist only in the
-		// monolith). Answer explicitly instead of proxying to a 404.
-		for _, prefix := range []string{"/treatments", "/medications", "/vaccinations", "/surgeries"} {
-			mount(api, prefix, notImplemented)
+		for _, prefix := range []string{"/medical-records", "/treatments", "/medications", "/vaccinations", "/surgeries"} {
+			mount(api, prefix, medicalProxy.ProxyRequest)
 		}
 
 		// Billing Service routes
@@ -127,12 +125,4 @@ func dispatchBySubResource(defaultHandler gin.HandlerFunc, bySub map[string]gin.
 		}
 		defaultHandler(c)
 	}
-}
-
-func notImplemented(c *gin.Context) {
-	c.JSON(http.StatusNotImplemented, gin.H{
-		"success": false,
-		"message": "This resource is not available through the microservices gateway yet",
-		"path":    c.Request.URL.Path,
-	})
 }
