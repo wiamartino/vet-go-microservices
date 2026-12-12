@@ -264,16 +264,16 @@ Services communicate via HTTP/REST:
 
 ```bash
 # Unit tests of every service
-make -f Makefile.microservices test
+make test
 
 # End-to-end test of the whole system through the gateway, against the
 # running compose stack
 docker-compose -f docker-compose.microservices.yml up -d
-make -f Makefile.microservices test-e2e
+make test-e2e
 
 # Or without Docker: runs every service as a local process against a
 # PostgreSQL server (PGHOST/PGPORT/PGUSER/PGPASSWORD), then the same test
-make -f Makefile.microservices test-e2e-local
+make test-e2e-local
 ```
 
 The end-to-end test (`services/e2e`) walks through a clinic visit: register
@@ -349,4 +349,4 @@ lsof -i :8080
 
 ## License
 
-Apache 2.0
+BSD 3-Clause, see [LICENSE](../LICENSE).
