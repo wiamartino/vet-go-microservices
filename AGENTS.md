@@ -1,309 +1,221 @@
 # Agent Guidelines for vet-go
 
-This document provides guidelines for AI coding agents working on the vet-go veterinary management system.
+Guidelines for AI coding agents working on the vet-go veterinary clinic
+system. Read [ARCHITECTURE.md](ARCHITECTURE.md) first: it says which service
+owns what and how the services talk to each other.
 
-## Project Overview
+## Project overview
 
-Go-based REST API for veterinary clinic management using:
-- **Framework**: Gin (HTTP web framework)
-- **ORM**: GORM with PostgreSQL
-- **Architecture**: Clean Architecture (Domain, Application, Infrastructure, Controllers)
-- **Auth**: JWT-based authentication
-- **API Docs**: Swagger/OpenAPI
-- **Testing**: testify, mockery for mocks
+Five Go services behind an API gateway, each with its own PostgreSQL
+database, all under `services/`:
 
-## Build, Lint, and Test Commands
+| Directory | Port | Go module |
+|---|---|---|
+| `api-gateway` | 8080 | `api-gateway` |
+| `auth-service` | 8081 | `github.com/vet-go/auth-service` |
+| `client-service` | 8082 | `github.com/vet-go/client-service` |
+| `appointment-service` | 8083 | `github.com/vet-go/appointment-service` |
+| `medical-service` | 8084 | `github.com/vet-go/medical-service` |
+| `billing-service` | 8085 | `billing-service` |
+| `shared` | library | `github.com/vet-go/shared` |
+| `e2e` | test only | `vet-go-e2e` |
 
-### Building
+Every directory is its own Go module (Go 1.24). Services use `shared`
+through a `replace github.com/vet-go/shared => ../shared` directive. A
+service must never import another service's packages: it reaches other
+services over HTTP only.
+
+Stack: Gin, GORM with PostgreSQL, JWT (golang-jwt v5), logrus,
+sony/gobreaker in the gateway, Swagger comments on handlers.
+
+## Commands
+
+Run from the repository root:
+
 ```bash
-make build                    # Build binary to bin/vet-go
-go build -o bin/vet-go ./main.go
+make help            # list every target
+make start           # build and start the stack with Docker Compose (needs .env)
+make stop            # stop it
+make health          # check every service's /health
+make test            # unit tests of every service, with -race
+make test-e2e        # end-to-end test through the gateway (stack running)
+make test-e2e-local  # end-to-end test with services as local processes (needs PostgreSQL)
+make test-postman    # run postman_collection.json with newman (stack running)
+make vet             # go vet in every module
+make lint            # staticcheck in every module (if installed)
+make fmt             # gofmt every module
+make tidy            # go mod tidy in every module
+make postman         # regenerate postman_collection.json
 ```
 
-### Running
+Before `make start`, copy `.env.microservices.example` to `.env` and set
+`JWT_SECRET_KEY` and `POSTGRES_PASSWORD`; compose refuses to start without
+them.
+
+To work on one service, run commands inside its directory:
+
 ```bash
-make run                      # Run application
-make run-no-auth             # Run with auth disabled (DEV ONLY)
-make dev                     # Run with hot reload (requires air)
+cd services/client-service
+go build ./...
+go test ./... -race
+go test ./application -run TestPetService -v
 ```
 
-### Testing
-```bash
-# Unit tests
-make test-unit               # Run all unit tests
-go test ./tests/application/... ./tests/controllers/... ./tests/domain/... ./tests/middlewares/... ./tests/utils/... -v -cover
+`make test-e2e-local` reads `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD`
+(see `services/e2e/run_local.sh`); it creates the five databases itself.
 
-# Single test file
-go test ./tests/application/user_service_test.go -v
+Before finishing a change, run `make fmt vet lint test`. If the change
+touches routes or behaviour across services, also run an end-to-end test.
 
-# Single test function
-go test ./tests/application/user_service_test.go -run TestUserService -v
-go test ./tests/application/ -run TestUserService/Register -v
+## Service layout
 
-# Integration tests
-make test-integration        # Run with Docker setup
-make test-integration-only   # Run assuming DB is already running
-go test ./tests/integration/... -v -count=1
+Every service follows the same clean-architecture layout:
 
-# All tests
-make test                    # Run unit + integration
-make test-all               # Run all tests in ./...
-go test ./... -v
-
-# Coverage
-make test-coverage          # Generate HTML coverage report
+```
+services/<name>/
+├── domain/           # entities, repository interfaces, ErrNotFound
+├── application/      # business rules; ServiceError; *_test.go
+├── infrastructure/
+│   ├── database/     # connection and migrations
+│   └── repositories/ # GORM implementations of the domain interfaces
+├── controllers/      # Gin handlers; respondError helper
+├── middlewares/      # auth (token check via auth-service)
+├── routes/           # route registration
+├── main.go           # wiring: config, DB, repositories, services, routes
+├── Dockerfile
+└── .env.example
 ```
 
-### Database
-```bash
-make docker-up              # Start test database (PostgreSQL on port 5433)
-make docker-down            # Stop test database
-make docker-clean           # Remove database volumes
-```
+billing-service keeps each layer in a single file (`services.go`,
+`controllers.go`). The gateway has `config/`, `proxy/` (forwarding and
+circuit breakers), `middlewares/` (CORS, logging) and `routes/`, and no
+database.
 
-### Linting & Formatting
-```bash
-make lint                   # Run golangci-lint (if installed)
-make fmt                    # Format code with go fmt
-go fmt ./...
-```
+## Code conventions
 
-### Dependencies
-```bash
-make deps                   # Download and tidy dependencies
-go mod download
-go mod tidy
-```
+### Imports
 
-## Code Style Guidelines
+Group imports as standard library, external packages, then this service's
+and the shared module's packages, separated by blank lines:
 
-### Project Structure
-```
-├── domain/              # Domain entities and repository interfaces
-├── application/         # Business logic services
-├── infrastructure/      # Repository implementations, database
-├── controllers/         # HTTP handlers (Gin)
-├── middlewares/         # Auth, audit, metrics middleware
-├── routes/              # Route setup
-├── utils/               # Shared utilities (errors, validators, JWT)
-├── config/              # Configuration
-├── tests/               # All tests (application, controllers, integration, mocks)
-└── main.go
-```
-
-### Import Order
-Group imports in this order (separated by blank lines):
-1. Standard library
-2. External packages (github.com/*, gorm.io/*, etc.)
-3. Internal packages (go-vet/*)
-
-Example:
 ```go
 import (
-    "errors"
-    "time"
+	"errors"
+	"net/http"
 
-    "github.com/gin-gonic/gin"
-    "golang.org/x/crypto/bcrypt"
-    "gorm.io/gorm"
+	"github.com/gin-gonic/gin"
+	"github.com/sirupsen/logrus"
 
-    "go-vet/domain"
-    "go-vet/utils"
+	"github.com/vet-go/client-service/application"
+	sharedErrors "github.com/vet-go/shared/errors"
+	"github.com/vet-go/shared/response"
 )
 ```
 
-### Naming Conventions
+### Naming
 
-- **Files**: Snake case (e.g., `user_service.go`, `auth_middleware.go`)
-- **Packages**: Lowercase, single word (e.g., `domain`, `application`, `controllers`)
-- **Types**: PascalCase (e.g., `UserService`, `ClientRepository`)
-- **Functions/Methods**: PascalCase for exported, camelCase for unexported
-- **Variables**: camelCase (e.g., `userID`, `authToken`)
-- **Constants**: PascalCase or UPPER_SNAKE_CASE for package-level
-- **Test files**: `*_test.go` suffix
-- **Mock files**: `mock_*.go` or in `tests/mocks/` directory
+Snake-case file names (`pet_service.go`), lowercase single-word packages,
+PascalCase exported identifiers, camelCase unexported ones.
 
-### Type Definitions
+### Errors
 
-**Domain Entities**: Use GORM tags and JSON bindings
+Repositories return `domain.ErrNotFound` when a record doesn't exist.
+Services turn business-rule failures into a `ServiceError` carrying the HTTP
+status (see `application/errors.go`):
+
 ```go
-type User struct {
-    ID        uint      `gorm:"primaryKey" json:"id"`
-    Email     string    `gorm:"uniqueIndex;size:255" json:"email" binding:"required,email"`
-    Password  string    `json:"password,omitempty" binding:"required,min=8"`
-    Name      string    `json:"name" binding:"required,min=2,max=100"`
-    Role      string    `gorm:"default:'user'" json:"role" binding:"omitempty,oneof=admin user veterinarian"`
-    CreatedAt time.Time `json:"created_at,omitempty"`
-    UpdatedAt time.Time `json:"updated_at,omitempty"`
-}
+func badRequest(msg string) error // 400: invalid input, or a referenced record is missing
+func notFound(msg string) error   // 404: the addressed record doesn't exist
+func conflict(msg string) error   // 409: the change conflicts with the record's state
+
+return mapNotFound(err, "pet")    // ErrNotFound → 404
+return mapMissingRef(err, "pet")  // ErrNotFound for a referenced record → 400
 ```
 
-**Repository Interfaces**: Define in domain package
-```go
-type UserRepository interface {
-    FindByEmail(email string) (User, error)
-    Create(user User) error
-    UpdateLastLogin(userID uint) error
-}
-```
+Controllers answer with `respondError(c, err, "Failed to create pet")`, which
+sends a `ServiceError` with its status and message, and logs anything else
+and answers a generic 500. Never send `err.Error()` of an unexpected error
+to the client.
 
-### Error Handling
+### Responses
 
-Use custom `AppError` types from `utils/errors.go`:
-```go
-// Creating errors
-utils.NewBadRequestError("message")
-utils.NewNotFoundError("resource not found")
-utils.NewConflictError("already exists")
-utils.NewUnauthorizedError("invalid credentials")
-utils.NewInternalError("internal server error")
+Use the helpers in `github.com/vet-go/shared/response`
+(`RespondWithSuccess`, `RespondWithCreated`, `RespondWithError`,
+`RespondWithAppError`). Creates answer 201, deletes 204. billing-service
+still uses its own `{success, data}` shape and answers deletes with 200;
+keep that consistent within billing until it is migrated.
 
-// Returning errors
-if err != nil {
-    utils.RespondWithAppError(c, utils.NewBadRequestError(err.Error()))
-    return
-}
+### References to other services
 
-// Logging errors
-logrus.WithError(err).Error("Failed to register user")
-```
+Store only the ID of a record owned by another service. When a request
+refers to one, check it over HTTP with the caller's `Authorization` header
+forwarded and a timeout set; answer 400 if it doesn't exist and 502 if the
+service can't be reached. Never store a reference unchecked.
 
-### Validation
+### Updates
 
-Use the custom `Validator` from `utils/validator.go`:
-```go
-validator := utils.NewValidator()
-validator.ValidateEmail("email", user.Email)
-validator.ValidateLengthRange("name", user.Name, 2, 100)
-validator.ValidateMinLength("password", user.Password, 8)
+Load the existing record, copy only the editable fields from the request,
+and save that. Don't `Save()` the struct bound from the request body: it
+would reset `created_at` and overwrite associations.
 
-if !validator.IsValid() {
-    utils.RespondWithValidationError(c, validator.Errors)
-    return
-}
-```
+### Logging
 
-### HTTP Responses
+Use logrus with fields: `logrus.WithError(err).Error("Failed to create pet")`.
 
-Use standardized response helpers from `utils/response.go`:
-```go
-// Success responses
-utils.RespondWithSuccess(c, http.StatusOK, data)
-utils.RespondWithCreated(c, data)
+### Swagger
 
-// Error responses
-utils.RespondWithError(c, http.StatusBadRequest, "message")
-utils.RespondWithAppError(c, appError)
-utils.RespondWithValidationError(c, validationErrors)
-```
+Add Swagger comments (`@Summary`, `@Tags`, `@Param`, `@Success`,
+`@Router`, `@Security BearerAuth`) to every handler.
 
-### Controller Pattern
-```go
-type AuthController struct {
-    service *application.UserService
-}
+## Testing
 
-func NewAuthController(service *application.UserService) *AuthController {
-    return &AuthController{service: service}
-}
+- **Unit tests** live next to the code in `application/*_test.go`. They use
+  the standard `testing` package with hand-written in-memory fakes of the
+  repository interfaces and `httptest` servers for other services. Don't
+  add testify or mockery.
+- **Gateway tests** (`api-gateway/routes/routes_test.go`) run the gateway
+  against fake backends and check which service each path reaches.
+- **End-to-end** (`services/e2e`) drives a whole clinic visit through the
+  gateway against real databases.
+- Prefer table-driven tests. Name a test after the rule it checks.
 
-// @Summary Login user
-// @Description Authenticate user and return JWT token
-// @Tags Authentication
-// @Accept json
-// @Produce json
-// @Param credentials body object{email=string,password=string} true "Login credentials"
-// @Success 200 {object} map[string]interface{}
-// @Router /auth/login [post]
-func (ctrl *AuthController) Login(c *gin.Context) {
-    // Implementation
-}
-```
+## Adding an endpoint
 
-### Service Pattern
-```go
-type UserService struct {
-    repo domain.UserRepository
-}
+1. Add the domain field or repository method, the service logic with its
+   `ServiceError`s, the controller handler with Swagger comments, and the
+   route.
+2. Add unit tests for the business rules.
+3. If the path is new to the gateway, route it in
+   `api-gateway/routes/routes.go` and add a case to its tests.
+4. Add the request to `scripts/generate_postman_collection.py` and run
+   `make postman`.
+5. Extend `services/e2e/e2e_test.go` when the endpoint is part of a
+   cross-service flow.
+6. Update `services/README.md` (API reference) and `ARCHITECTURE.md` if
+   ownership or references change.
 
-func NewUserService(repo domain.UserRepository) *UserService {
-    return &UserService{repo: repo}
-}
+## Adding a service
 
-func (s *UserService) Register(user domain.User) error {
-    // Validation
-    if user.Email == "" || user.Password == "" {
-        return errors.New("email and password are required")
-    }
-    // Business logic
-    // ...
-}
-```
+Copy an existing service's layout; give it its own module, database,
+Dockerfile, `.env.example` and port. Add it to
+`docker-compose.microservices.yml`, the gateway configuration and routes,
+`SERVICE_MODULES` and `health` in the `Makefile`, `services/e2e/run_local.sh`,
+and the docs.
 
-### Repository Pattern
-```go
-type ClientRepository struct {
-    db *database.DB
-}
+## Environment variables
 
-func NewClientRepository(db *database.DB) *ClientRepository {
-    return &ClientRepository{db: db}
-}
+Per service (see each `.env.example`): `SERVER_PORT`, `DB_HOST`, `DB_PORT`,
+`DB_USER`, `DB_PASSWORD`, `DB_NAME`, `AUTH_SERVICE_URL` and the URLs of the
+services it checks references in. auth-service also reads
+`JWT_SECRET_KEY`, `JWT_ISSUER` and `JWT_TIMEOUT_HOURS`. The gateway reads
+the service URLs and `CORS_ORIGINS` (comma-separated browser origins; empty
+or `*` allows any origin without credentials).
 
-func (r *ClientRepository) FindByID(id uint) (domain.Client, error) {
-    var client domain.Client
-    if err := r.db.Preload("Pets").First(&client, id).Error; err != nil {
-        return domain.Client{}, err
-    }
-    return client, nil
-}
-```
+## Key rules
 
-### Testing
-
-Use table-driven tests with testify:
-```go
-func TestUserService(t *testing.T) {
-    t.Run("Register - should successfully register a new user", func(t *testing.T) {
-        // Arrange
-        mockRepo := new(mocks.MockUserRepository)
-        service := application.NewUserService(mockRepo)
-        
-        user := domain.User{
-            Email:    "test@example.com",
-            Password: "password123",
-            Name:     "John Doe",
-        }
-        
-        mockRepo.On("Create", mock.AnythingOfType("domain.User")).Return(nil)
-        
-        // Act
-        err := service.Register(user)
-        
-        // Assert
-        assert.NoError(t, err)
-        mockRepo.AssertExpectations(t)
-    })
-}
-```
-
-## Environment Variables
-
-See `.env.test.example` for test configuration. Key variables:
-- `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT` - Database config
-- `JWT_SECRET_KEY`, `JWT_ISSUER`, `JWT_TIMEOUT_HOURS` - JWT config
-- `SERVER_PORT`, `SERVER_HOST`, `ENVIRONMENT` - Server config
-- `CORS_ORIGINS` - Comma-separated allowed browser origins (empty or `*` = any origin, no credentials)
-- `DISABLE_AUTH=true` - Disable auth (DEV ONLY, dangerous)
-- `GO_ENV=development` - Enables DB drop/seed on startup
-
-## Key Conventions
-
-1. **Always use dependency injection** - Pass dependencies to constructors
-2. **Return errors, don't panic** - Except for critical setup failures
-3. **Use interfaces for repositories** - Defined in domain package
-4. **Middleware for cross-cutting concerns** - Auth, audit, metrics
-5. **Swagger comments on all endpoints** - Keep API docs updated
-6. **Mock repositories for unit tests** - See `tests/mocks/`
-7. **Integration tests for E2E flows** - See `tests/integration/`
-8. **Use logrus for structured logging** - `logrus.WithError(err).Error("msg")`
+1. A service owns its data: no other service reads its database.
+2. No imports between services; share code only through `services/shared`.
+3. Dependency injection through constructors; no globals.
+4. Return errors, don't panic, except for fatal start-up failures.
+5. Keep the gateway thin: routing, CORS and circuit breaking only.
+6. Never commit secrets; `.env` files are ignored, `*.example` are tracked.

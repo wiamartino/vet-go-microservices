@@ -1,142 +1,133 @@
-.PHONY: help build run test test-unit test-integration test-all coverage clean docker-up docker-down
+# Makefile for the vet-go microservices
 
-# Variables
-APP_NAME=vet-go
-MAIN_PATH=./main.go
-COVERAGE_DIR=coverage
-INTEGRATION_SCRIPT=./scripts/run-integration-tests.sh
+.PHONY: help build-all start stop restart logs ps clean health test test-e2e test-e2e-local fmt vet lint tidy postman test-postman
 
-# Default target
+# Colors for output
+GREEN  := $(shell tput -Txterm setaf 2)
+YELLOW := $(shell tput -Txterm setaf 3)
+RESET  := $(shell tput -Txterm sgr0)
+
 help:
-	@echo "Available targets:"
-	@echo "  make build              - Build the application"
-	@echo "  make run                - Run the application"
-	@echo "  make run-no-auth        - Run the application with authentication disabled"
-	@echo "  make test               - Run all tests (unit + integration)"
-	@echo "  make test-unit          - Run unit tests only"
-	@echo "  make test-integration   - Run integration tests"
-	@echo "  make test-coverage      - Run tests with coverage report"
-	@echo "  make docker-up          - Start test database"
-	@echo "  make docker-down        - Stop test database"
-	@echo "  make docker-clean       - Clean test database (remove volumes)"
-	@echo "  make clean              - Clean build artifacts and coverage"
-	@echo "  make lint               - Run golangci-lint"
-	@echo "  make fmt                - Format code"
+	@echo "$(GREEN)Microservices Management$(RESET)"
+	@echo ""
+	@echo "$(YELLOW)Available commands:$(RESET)"
+	@echo "  make start           - Start all microservices"
+	@echo "  make stop            - Stop all microservices"
+	@echo "  make restart         - Restart all microservices"
+	@echo "  make build-all       - Build all microservices"
+	@echo "  make logs            - View logs from all services"
+	@echo "  make logs-auth       - View Auth Service logs"
+	@echo "  make logs-client     - View Client Service logs"
+	@echo "  make logs-appointment- View Appointment Service logs"
+	@echo "  make logs-medical    - View Medical Service logs"
+	@echo "  make logs-billing    - View Billing Service logs"
+	@echo "  make logs-gateway    - View API Gateway logs"
+	@echo "  make ps              - Show service status"
+	@echo "  make clean           - Stop and remove all containers and volumes"
+	@echo "  make test            - Run every service's unit tests"
+	@echo "  make test-e2e        - Run the end-to-end test against the running stack"
+	@echo "  make test-e2e-local  - Run the stack as local processes and test it (needs PostgreSQL)"
+	@echo "  make health          - Check health of all services"
+	@echo "  make fmt             - Format the Go code of every module"
+	@echo "  make vet             - Run go vet in every module"
+	@echo "  make lint            - Run staticcheck in every module (if installed)"
+	@echo "  make tidy            - Run go mod tidy in every module"
+	@echo "  make postman         - Regenerate postman_collection.json"
+	@echo "  make test-postman    - Run the Postman collection against the running stack (needs Node.js)"
 
-# Build the application
-build:
-	@echo "Building $(APP_NAME)..."
-	go build -o bin/$(APP_NAME) $(MAIN_PATH)
+start:
+	@echo "$(GREEN)Starting all microservices...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml up -d
 
-# Run the application
-run:
-	@echo "Running $(APP_NAME)..."
-	go run $(MAIN_PATH)
+stop:
+	@echo "$(YELLOW)Stopping all microservices...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml down
 
-# Run the application with authentication disabled (DEVELOPMENT ONLY)
-run-no-auth:
-	@echo "⚠️  Running $(APP_NAME) with AUTHENTICATION DISABLED ⚠️"
-	@echo "⚠️  This should ONLY be used in development!"
-	DISABLE_AUTH=true go run $(MAIN_PATH)
+restart: stop start
 
-# Run all tests
-test: test-unit test-integration
+build-all:
+	@echo "$(GREEN)Building all microservices...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml build
 
-# Run unit tests only
-test-unit:
-	@echo "Running unit tests..."
-	go test ./tests/application/... ./tests/controllers/... ./tests/domain/... ./tests/middlewares/... ./tests/utils/... -v -cover
+logs:
+	docker-compose -f docker-compose.microservices.yml logs -f
 
-# Run integration tests
-test-integration:
-	@echo "Running integration tests..."
-	@if [ -f $(INTEGRATION_SCRIPT) ]; then \
-		$(INTEGRATION_SCRIPT) all; \
-	else \
-		echo "Integration test script not found"; \
-		exit 1; \
-	fi
+logs-auth:
+	docker-compose -f docker-compose.microservices.yml logs -f auth-service
 
-# Run integration tests (database must be running)
-test-integration-only:
-	@echo "Running integration tests (assuming database is running)..."
-	@export DB_HOST=localhost && \
-	export DB_USER=postgres && \
-	export DB_PASSWORD=postgres && \
-	export DB_NAME=vet_go_test && \
-	export DB_PORT=5433 && \
-	export DB_SSLMODE=disable && \
-	export DB_TIMEZONE=UTC && \
-	export JWT_SECRET_KEY=test_secret_key_for_integration_testing && \
-	export JWT_ISSUER=vet-go-integration-test && \
-	export JWT_TIMEOUT_HOURS=24 && \
-	go test ./tests/integration/... -v -count=1
+logs-client:
+	docker-compose -f docker-compose.microservices.yml logs -f client-service
 
-# Run all tests
-test-all:
-	@echo "Running all tests..."
-	go test ./... -v
+logs-appointment:
+	docker-compose -f docker-compose.microservices.yml logs -f appointment-service
 
-# Generate coverage report
-test-coverage:
-	@echo "Generating coverage report..."
-	@mkdir -p $(COVERAGE_DIR)
-	go test ./... -coverprofile=$(COVERAGE_DIR)/coverage.out -covermode=atomic
-	go tool cover -html=$(COVERAGE_DIR)/coverage.out -o $(COVERAGE_DIR)/coverage.html
-	@echo "Coverage report generated: $(COVERAGE_DIR)/coverage.html"
+logs-medical:
+	docker-compose -f docker-compose.microservices.yml logs -f medical-service
 
-# Start test database
-docker-up:
-	@echo "Starting test database..."
-	docker-compose -f docker-compose.test.yml up -d
-	@echo "Waiting for database to be ready..."
-	@sleep 5
+logs-billing:
+	docker-compose -f docker-compose.microservices.yml logs -f billing-service
 
-# Stop test database
-docker-down:
-	@echo "Stopping test database..."
-	docker-compose -f docker-compose.test.yml down
+logs-gateway:
+	docker-compose -f docker-compose.microservices.yml logs -f api-gateway
 
-# Clean test database (remove volumes)
-docker-clean:
-	@echo "Cleaning test database..."
-	docker-compose -f docker-compose.test.yml down -v
+ps:
+	docker-compose -f docker-compose.microservices.yml ps
 
-# Clean build artifacts and coverage
 clean:
-	@echo "Cleaning..."
-	rm -rf bin/
-	rm -rf $(COVERAGE_DIR)/
-	rm -f coverage.*.out
-	go clean
+	@echo "$(YELLOW)Cleaning up...$(RESET)"
+	docker-compose -f docker-compose.microservices.yml down -v
+	@echo "$(GREEN)Cleanup complete$(RESET)"
 
-# Format code
+SERVICE_MODULES := shared auth-service client-service appointment-service medical-service billing-service api-gateway
+GO_MODULES := $(SERVICE_MODULES) e2e
+
+# Runs $(1) in every Go module, stopping at the first failure.
+define in_modules
+	@for m in $(GO_MODULES); do \
+		echo "== $$m"; (cd services/$$m && $(1)) || exit 1; \
+	done
+endef
+
 fmt:
-	@echo "Formatting code..."
-	go fmt ./...
+	$(call in_modules,gofmt -l -w .)
 
-# Run linter
+vet:
+	$(call in_modules,go vet ./...)
+
 lint:
-	@echo "Running linter..."
-	@if command -v golangci-lint > /dev/null; then \
-		golangci-lint run; \
-	else \
-		echo "golangci-lint not installed. Install with: brew install golangci-lint"; \
-	fi
+	@command -v staticcheck >/dev/null || { echo "staticcheck not installed: go install honnef.co/go/tools/cmd/staticcheck@latest"; exit 1; }
+	$(call in_modules,staticcheck ./...)
 
-# Install dependencies
-deps:
-	@echo "Installing dependencies..."
-	go mod download
-	go mod tidy
+tidy:
+	$(call in_modules,go mod tidy)
 
-# Run the application in development mode with hot reload
-dev:
-	@echo "Running in development mode..."
-	@if command -v air > /dev/null; then \
-		air; \
-	else \
-		echo "air not installed. Install with: go install github.com/cosmtrek/air@latest"; \
-		echo "Running without hot reload..."; \
-		go run $(MAIN_PATH); \
-	fi
+test:
+	@echo "$(GREEN)Running unit tests in every service...$(RESET)"
+	@for m in $(SERVICE_MODULES); do \
+		echo "== $$m"; (cd services/$$m && go test -race ./...) || exit 1; \
+	done
+
+# End-to-end test through the gateway against the running compose stack.
+test-e2e:
+	@cd services/e2e && E2E_GATEWAY_URL=http://localhost:8080 go test -count=1 -v .
+
+# End-to-end test with every service run as a local process (no Docker);
+# needs a PostgreSQL server, see services/e2e/run_local.sh.
+test-e2e-local:
+	@services/e2e/run_local.sh
+
+health:
+	@echo "$(GREEN)Checking service health...$(RESET)"
+	@echo "API Gateway:"; curl -s http://localhost:8080/health | jq . || echo "Not available"
+	@echo "Auth Service:"; curl -s http://localhost:8081/health | jq . || echo "Not available"
+	@echo "Client Service:"; curl -s http://localhost:8082/health | jq . || echo "Not available"
+	@echo "Appointment Service:"; curl -s http://localhost:8083/health | jq . || echo "Not available"
+	@echo "Medical Service:"; curl -s http://localhost:8084/health | jq . || echo "Not available"
+	@echo "Billing Service:"; curl -s http://localhost:8085/health | jq . || echo "Not available"
+
+postman:
+	python3 scripts/generate_postman_collection.py postman_collection.json
+
+# Runs every request of the collection, in order, against the running stack.
+test-postman:
+	npx --yes newman@6 run postman_collection.json
