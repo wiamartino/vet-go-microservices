@@ -46,6 +46,19 @@ func Migrate(db *DB) error {
 		return err
 	}
 
+	// AutoMigrate adds columns but never relaxes NOT NULL. Vaccinations and
+	// surgeries used to require a medical record and an administration date;
+	// both are optional now. DROP NOT NULL is a no-op when already nullable.
+	for _, stmt := range []string{
+		"ALTER TABLE vaccinations ALTER COLUMN medical_record_id DROP NOT NULL",
+		"ALTER TABLE vaccinations ALTER COLUMN date_administered DROP NOT NULL",
+		"ALTER TABLE surgeries ALTER COLUMN medical_record_id DROP NOT NULL",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			return err
+		}
+	}
+
 	logrus.Info("Database migrations completed")
 	return nil
 }

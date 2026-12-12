@@ -1,13 +1,41 @@
 package repositories
 
 import (
+	"errors"
 	"time"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/vet-go/medical-service/domain"
 	"github.com/vet-go/medical-service/infrastructure/database"
 )
+
+// mapErr converts GORM's not-found error into domain.ErrNotFound.
+func mapErr(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
+// deleteByID deletes the row with the given id, returning
+// domain.ErrNotFound when no row matched.
+func deleteByID(db *database.DB, model interface{}, id uint) error {
+	result := db.Delete(model, id)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// save updates every column except CreatedAt, without touching associations.
+func save(db *database.DB, value interface{}) error {
+	return db.Omit("CreatedAt", clause.Associations).Save(value).Error
+}
 
 // MedicalRecordRepository implementation
 type MedicalRecordRepository struct {
@@ -18,9 +46,13 @@ func NewMedicalRecordRepository(db *database.DB) *MedicalRecordRepository {
 	return &MedicalRecordRepository{db: db}
 }
 
+func (r *MedicalRecordRepository) withChildren() *gorm.DB {
+	return r.db.Preload("Treatments").Preload("Medications").Preload("Vaccinations").Preload("Surgeries")
+}
+
 func (r *MedicalRecordRepository) FindAll() ([]domain.MedicalRecord, error) {
 	var records []domain.MedicalRecord
-	if err := r.db.Preload("Treatments").Preload("Medications").Preload("Vaccinations").Preload("Surgeries").Find(&records).Error; err != nil {
+	if err := r.withChildren().Order("date DESC").Find(&records).Error; err != nil {
 		return nil, err
 	}
 	return records, nil
@@ -28,46 +60,52 @@ func (r *MedicalRecordRepository) FindAll() ([]domain.MedicalRecord, error) {
 
 func (r *MedicalRecordRepository) FindByID(id uint) (domain.MedicalRecord, error) {
 	var record domain.MedicalRecord
-	if err := r.db.Preload("Treatments").Preload("Medications").Preload("Vaccinations").Preload("Surgeries").First(&record, id).Error; err != nil {
-		return domain.MedicalRecord{}, err
+	if err := r.withChildren().First(&record, id).Error; err != nil {
+		return domain.MedicalRecord{}, mapErr(err)
 	}
 	return record, nil
 }
 
 func (r *MedicalRecordRepository) FindByPetID(petID uint) ([]domain.MedicalRecord, error) {
 	var records []domain.MedicalRecord
-	if err := r.db.Where("pet_id = ?", petID).Preload("Treatments").Preload("Medications").Preload("Vaccinations").Preload("Surgeries").Find(&records).Error; err != nil {
+	if err := r.withChildren().Where("pet_id = ?", petID).Order("date DESC").Find(&records).Error; err != nil {
 		return nil, err
 	}
 	return records, nil
 }
 
-func (r *MedicalRecordRepository) FindByAppointmentID(appointmentID uint) (domain.MedicalRecord, error) {
-	var record domain.MedicalRecord
-	if err := r.db.Where("appointment_id = ?", appointmentID).Preload("Treatments").Preload("Medications").Preload("Vaccinations").Preload("Surgeries").First(&record).Error; err != nil {
-		return domain.MedicalRecord{}, err
+func (r *MedicalRecordRepository) Exists(id uint) (bool, error) {
+	var count int64
+	if err := r.db.Model(&domain.MedicalRecord{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		return false, err
 	}
-	return record, nil
-}
-
-func (r *MedicalRecordRepository) FindByDateRange(start, end time.Time) ([]domain.MedicalRecord, error) {
-	var records []domain.MedicalRecord
-	if err := r.db.Where("date BETWEEN ? AND ?", start, end).Preload("Treatments").Preload("Medications").Preload("Vaccinations").Preload("Surgeries").Find(&records).Error; err != nil {
-		return nil, err
-	}
-	return records, nil
+	return count > 0, nil
 }
 
 func (r *MedicalRecordRepository) Create(record *domain.MedicalRecord) error {
-	return r.db.Create(record).Error
+	return r.db.Omit(clause.Associations).Create(record).Error
 }
 
 func (r *MedicalRecordRepository) Update(record *domain.MedicalRecord) error {
-	return r.db.Omit("CreatedAt", clause.Associations).Save(record).Error
+	return save(r.db, record)
 }
 
 func (r *MedicalRecordRepository) Delete(id uint) error {
-	return r.db.Delete(&domain.MedicalRecord{}, id).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("medical_record_id = ?", id).Delete(&domain.Treatment{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("medical_record_id = ?", id).Delete(&domain.Medication{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&domain.Vaccination{}).Where("medical_record_id = ?", id).Update("medical_record_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&domain.Surgery{}).Where("medical_record_id = ?", id).Update("medical_record_id", nil).Error; err != nil {
+			return err
+		}
+		return deleteByID(tx, &domain.MedicalRecord{}, id)
+	})
 }
 
 // TreatmentRepository implementation
@@ -81,7 +119,7 @@ func NewTreatmentRepository(db *database.DB) *TreatmentRepository {
 
 func (r *TreatmentRepository) FindAll() ([]domain.Treatment, error) {
 	var treatments []domain.Treatment
-	if err := r.db.Find(&treatments).Error; err != nil {
+	if err := r.db.Order("date DESC").Find(&treatments).Error; err != nil {
 		return nil, err
 	}
 	return treatments, nil
@@ -90,14 +128,14 @@ func (r *TreatmentRepository) FindAll() ([]domain.Treatment, error) {
 func (r *TreatmentRepository) FindByID(id uint) (domain.Treatment, error) {
 	var treatment domain.Treatment
 	if err := r.db.First(&treatment, id).Error; err != nil {
-		return domain.Treatment{}, err
+		return domain.Treatment{}, mapErr(err)
 	}
 	return treatment, nil
 }
 
 func (r *TreatmentRepository) FindByMedicalRecordID(recordID uint) ([]domain.Treatment, error) {
 	var treatments []domain.Treatment
-	if err := r.db.Where("medical_record_id = ?", recordID).Find(&treatments).Error; err != nil {
+	if err := r.db.Where("medical_record_id = ?", recordID).Order("date DESC").Find(&treatments).Error; err != nil {
 		return nil, err
 	}
 	return treatments, nil
@@ -108,11 +146,11 @@ func (r *TreatmentRepository) Create(treatment *domain.Treatment) error {
 }
 
 func (r *TreatmentRepository) Update(treatment *domain.Treatment) error {
-	return r.db.Omit("CreatedAt", clause.Associations).Save(treatment).Error
+	return save(r.db, treatment)
 }
 
 func (r *TreatmentRepository) Delete(id uint) error {
-	return r.db.Delete(&domain.Treatment{}, id).Error
+	return deleteByID(r.db, &domain.Treatment{}, id)
 }
 
 // MedicationRepository implementation
@@ -126,7 +164,7 @@ func NewMedicationRepository(db *database.DB) *MedicationRepository {
 
 func (r *MedicationRepository) FindAll() ([]domain.Medication, error) {
 	var medications []domain.Medication
-	if err := r.db.Find(&medications).Error; err != nil {
+	if err := r.db.Order("start_date DESC").Find(&medications).Error; err != nil {
 		return nil, err
 	}
 	return medications, nil
@@ -135,23 +173,14 @@ func (r *MedicationRepository) FindAll() ([]domain.Medication, error) {
 func (r *MedicationRepository) FindByID(id uint) (domain.Medication, error) {
 	var medication domain.Medication
 	if err := r.db.First(&medication, id).Error; err != nil {
-		return domain.Medication{}, err
+		return domain.Medication{}, mapErr(err)
 	}
 	return medication, nil
 }
 
 func (r *MedicationRepository) FindByMedicalRecordID(recordID uint) ([]domain.Medication, error) {
 	var medications []domain.Medication
-	if err := r.db.Where("medical_record_id = ?", recordID).Find(&medications).Error; err != nil {
-		return nil, err
-	}
-	return medications, nil
-}
-
-func (r *MedicationRepository) FindActive() ([]domain.Medication, error) {
-	var medications []domain.Medication
-	now := time.Now()
-	if err := r.db.Where("start_date <= ? AND (end_date IS NULL OR end_date >= ?)", now, now).Find(&medications).Error; err != nil {
+	if err := r.db.Where("medical_record_id = ?", recordID).Order("start_date DESC").Find(&medications).Error; err != nil {
 		return nil, err
 	}
 	return medications, nil
@@ -162,11 +191,11 @@ func (r *MedicationRepository) Create(medication *domain.Medication) error {
 }
 
 func (r *MedicationRepository) Update(medication *domain.Medication) error {
-	return r.db.Omit("CreatedAt", clause.Associations).Save(medication).Error
+	return save(r.db, medication)
 }
 
 func (r *MedicationRepository) Delete(id uint) error {
-	return r.db.Delete(&domain.Medication{}, id).Error
+	return deleteByID(r.db, &domain.Medication{}, id)
 }
 
 // VaccinationRepository implementation
@@ -180,7 +209,7 @@ func NewVaccinationRepository(db *database.DB) *VaccinationRepository {
 
 func (r *VaccinationRepository) FindAll() ([]domain.Vaccination, error) {
 	var vaccinations []domain.Vaccination
-	if err := r.db.Find(&vaccinations).Error; err != nil {
+	if err := r.db.Order("id").Find(&vaccinations).Error; err != nil {
 		return nil, err
 	}
 	return vaccinations, nil
@@ -189,23 +218,26 @@ func (r *VaccinationRepository) FindAll() ([]domain.Vaccination, error) {
 func (r *VaccinationRepository) FindByID(id uint) (domain.Vaccination, error) {
 	var vaccination domain.Vaccination
 	if err := r.db.First(&vaccination, id).Error; err != nil {
-		return domain.Vaccination{}, err
+		return domain.Vaccination{}, mapErr(err)
 	}
 	return vaccination, nil
 }
 
-func (r *VaccinationRepository) FindByMedicalRecordID(recordID uint) ([]domain.Vaccination, error) {
+func (r *VaccinationRepository) FindByPetID(petID uint) ([]domain.Vaccination, error) {
 	var vaccinations []domain.Vaccination
-	if err := r.db.Where("medical_record_id = ?", recordID).Find(&vaccinations).Error; err != nil {
+	if err := r.db.Where("pet_id = ?", petID).Order("id").Find(&vaccinations).Error; err != nil {
 		return nil, err
 	}
 	return vaccinations, nil
 }
 
-func (r *VaccinationRepository) FindUpcoming(daysAhead int) ([]domain.Vaccination, error) {
+func (r *VaccinationRepository) FindScheduledDueBefore(t time.Time) ([]domain.Vaccination, error) {
 	var vaccinations []domain.Vaccination
-	futureDate := time.Now().AddDate(0, 0, daysAhead)
-	if err := r.db.Where("next_due_date <= ? AND next_due_date >= ?", futureDate, time.Now()).Find(&vaccinations).Error; err != nil {
+	err := r.db.
+		Where("status = ? AND next_due_date IS NOT NULL AND next_due_date < ?", domain.VaccinationStatusScheduled, t).
+		Order("next_due_date ASC").
+		Find(&vaccinations).Error
+	if err != nil {
 		return nil, err
 	}
 	return vaccinations, nil
@@ -216,11 +248,11 @@ func (r *VaccinationRepository) Create(vaccination *domain.Vaccination) error {
 }
 
 func (r *VaccinationRepository) Update(vaccination *domain.Vaccination) error {
-	return r.db.Omit("CreatedAt", clause.Associations).Save(vaccination).Error
+	return save(r.db, vaccination)
 }
 
 func (r *VaccinationRepository) Delete(id uint) error {
-	return r.db.Delete(&domain.Vaccination{}, id).Error
+	return deleteByID(r.db, &domain.Vaccination{}, id)
 }
 
 // SurgeryRepository implementation
@@ -234,7 +266,7 @@ func NewSurgeryRepository(db *database.DB) *SurgeryRepository {
 
 func (r *SurgeryRepository) FindAll() ([]domain.Surgery, error) {
 	var surgeries []domain.Surgery
-	if err := r.db.Find(&surgeries).Error; err != nil {
+	if err := r.db.Order("surgery_date DESC").Find(&surgeries).Error; err != nil {
 		return nil, err
 	}
 	return surgeries, nil
@@ -243,22 +275,34 @@ func (r *SurgeryRepository) FindAll() ([]domain.Surgery, error) {
 func (r *SurgeryRepository) FindByID(id uint) (domain.Surgery, error) {
 	var surgery domain.Surgery
 	if err := r.db.First(&surgery, id).Error; err != nil {
-		return domain.Surgery{}, err
+		return domain.Surgery{}, mapErr(err)
 	}
 	return surgery, nil
 }
 
-func (r *SurgeryRepository) FindByMedicalRecordID(recordID uint) ([]domain.Surgery, error) {
+func (r *SurgeryRepository) FindByPetID(petID uint) ([]domain.Surgery, error) {
 	var surgeries []domain.Surgery
-	if err := r.db.Where("medical_record_id = ?", recordID).Find(&surgeries).Error; err != nil {
+	if err := r.db.Where("pet_id = ?", petID).Order("surgery_date DESC").Find(&surgeries).Error; err != nil {
 		return nil, err
 	}
 	return surgeries, nil
 }
 
-func (r *SurgeryRepository) FindByType(surgeryType domain.SurgeryType) ([]domain.Surgery, error) {
+func (r *SurgeryRepository) FindByStatus(status domain.SurgeryStatus) ([]domain.Surgery, error) {
 	var surgeries []domain.Surgery
-	if err := r.db.Where("type = ?", surgeryType).Find(&surgeries).Error; err != nil {
+	if err := r.db.Where("status = ?", status).Order("surgery_date ASC").Find(&surgeries).Error; err != nil {
+		return nil, err
+	}
+	return surgeries, nil
+}
+
+func (r *SurgeryRepository) FindScheduledBetween(from, to time.Time) ([]domain.Surgery, error) {
+	var surgeries []domain.Surgery
+	err := r.db.
+		Where("surgery_date >= ? AND surgery_date < ?", from, to).
+		Order("surgery_date ASC").
+		Find(&surgeries).Error
+	if err != nil {
 		return nil, err
 	}
 	return surgeries, nil
@@ -269,9 +313,9 @@ func (r *SurgeryRepository) Create(surgery *domain.Surgery) error {
 }
 
 func (r *SurgeryRepository) Update(surgery *domain.Surgery) error {
-	return r.db.Omit("CreatedAt", clause.Associations).Save(surgery).Error
+	return save(r.db, surgery)
 }
 
 func (r *SurgeryRepository) Delete(id uint) error {
-	return r.db.Delete(&domain.Surgery{}, id).Error
+	return deleteByID(r.db, &domain.Surgery{}, id)
 }

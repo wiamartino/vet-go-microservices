@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/vet-go/client-service/domain"
@@ -30,7 +31,7 @@ func (r *PetRepository) FindAll() ([]domain.Pet, error) {
 func (r *PetRepository) FindByID(id uint) (domain.Pet, error) {
 	var pet domain.Pet
 	if err := r.db.First(&pet, id).Error; err != nil {
-		return domain.Pet{}, err
+		return domain.Pet{}, mapErr(err)
 	}
 	return pet, nil
 }
@@ -54,7 +55,12 @@ func (r *PetRepository) Update(pet *domain.Pet) error {
 	return r.db.Omit("CreatedAt", clause.Associations).Save(pet).Error
 }
 
-// Delete deletes a pet
+// Delete deletes a pet together with its allergies.
 func (r *PetRepository) Delete(id uint) error {
-	return r.db.Delete(&domain.Pet{}, id).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("pet_id = ?", id).Delete(&domain.Allergy{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&domain.Pet{}, id).Error
+	})
 }

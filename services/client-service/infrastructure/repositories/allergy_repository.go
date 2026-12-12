@@ -30,9 +30,18 @@ func (r *AllergyRepository) FindAll() ([]domain.Allergy, error) {
 func (r *AllergyRepository) FindByID(id uint) (domain.Allergy, error) {
 	var allergy domain.Allergy
 	if err := r.db.First(&allergy, id).Error; err != nil {
-		return domain.Allergy{}, err
+		return domain.Allergy{}, mapErr(err)
 	}
 	return allergy, nil
+}
+
+// FindBySeverity returns allergies of one severity, most recently diagnosed first.
+func (r *AllergyRepository) FindBySeverity(severity domain.AllergySeverity) ([]domain.Allergy, error) {
+	var allergies []domain.Allergy
+	if err := r.db.Where("severity = ?", severity).Order("diagnosed_date DESC").Find(&allergies).Error; err != nil {
+		return nil, err
+	}
+	return allergies, nil
 }
 
 // FindByPetID finds all allergies for a pet

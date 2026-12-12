@@ -1,6 +1,6 @@
 # Makefile for Microservices
 
-.PHONY: help build-all start stop restart logs clean test
+.PHONY: help build-all start stop restart logs clean test test-e2e test-e2e-local
 
 # Colors for output
 GREEN  := $(shell tput -Txterm setaf 2)
@@ -24,7 +24,9 @@ help:
 	@echo "  make logs-gateway    - View API Gateway logs"
 	@echo "  make ps              - Show service status"
 	@echo "  make clean           - Stop and remove all containers and volumes"
-	@echo "  make test            - Run tests"
+	@echo "  make test            - Run every service's unit tests"
+	@echo "  make test-e2e        - Run the end-to-end test against the running stack"
+	@echo "  make test-e2e-local  - Run the stack as local processes and test it (needs PostgreSQL)"
 	@echo "  make health          - Check health of all services"
 
 start:
@@ -70,10 +72,22 @@ clean:
 	docker-compose -f docker-compose.microservices.yml down -v
 	@echo "$(GREEN)Cleanup complete$(RESET)"
 
+SERVICE_MODULES := shared auth-service client-service appointment-service medical-service billing-service api-gateway
+
 test:
-	@echo "$(GREEN)Running tests...$(RESET)"
-	@cd services/auth-service && go test ./... -v
-	# Add more service tests as they are implemented
+	@echo "$(GREEN)Running unit tests in every service...$(RESET)"
+	@for m in $(SERVICE_MODULES); do \
+		echo "== $$m"; (cd services/$$m && go test -race ./...) || exit 1; \
+	done
+
+# End-to-end test through the gateway against the running compose stack.
+test-e2e:
+	@cd services/e2e && E2E_GATEWAY_URL=http://localhost:8080 go test -count=1 -v .
+
+# End-to-end test with every service run as a local process (no Docker);
+# needs a PostgreSQL server, see services/e2e/run_local.sh.
+test-e2e-local:
+	@services/e2e/run_local.sh
 
 health:
 	@echo "$(GREEN)Checking service health...$(RESET)"

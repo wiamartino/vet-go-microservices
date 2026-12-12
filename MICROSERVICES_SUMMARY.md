@@ -109,7 +109,7 @@ All services include:
 
 **Docker Compose** (`docker-compose.microservices.yml`):
 - 5 PostgreSQL databases (one per service)
-- 6 microservices containers
+- 5 microservice containers plus the API gateway
 - Network configuration
 - Health checks
 - Volume management
