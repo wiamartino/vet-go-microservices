@@ -21,7 +21,6 @@ response, logging and HTTP client helpers the services share.
 ```
 client ──▶ api-gateway ──▶ owning service ──▶ its database
                                │
-                               ├──▶ auth-service: validate the token
                                └──▶ other services: check referenced records
 ```
 
@@ -37,8 +36,13 @@ gateway answers 503 at once for a while instead of waiting. The gateway
 handles CORS (`CORS_ORIGINS`) and does not authenticate requests itself.
 
 **Authentication.** auth-service issues HS256 JWTs carrying the user ID,
-email, role and expiry. Every other service checks the bearer token on each
-request by calling auth-service's `GET /api/v1/auth/validate`.
+email, role and expiry. Every service checks the bearer token itself, with
+the middleware in `services/shared/auth` and the same `JWT_SECRET_KEY`
+auth-service signs with: no call to auth-service is made per request, so
+protected routes keep working while auth-service is down (only register,
+login and refresh need it). Tokens are self-contained and can't be revoked
+before they expire (`JWT_TIMEOUT_HOURS`, 24 by default).
+`GET /api/v1/auth/validate` remains for clients that want to check a token.
 Self-registration always creates role `user`.
 
 ## Data ownership and references
@@ -80,9 +84,6 @@ and upgraded by GORM migrations when each service starts.
 
 ## Known limitations
 
-- **Auth on every request.** Each protected request costs a call to
-  auth-service, so if auth-service is down every protected route fails. The
-  shared JWT package could validate tokens locally instead.
 - **No cross-service clean-up.** Deleting a pet leaves its appointments,
   medical records and invoices in the other services. Fixing this needs
   events between services (for example a "pet deleted" message) or
