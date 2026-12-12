@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sirupsen/logrus"
 
 	"github.com/vet-go/appointment-service/application"
 	"github.com/vet-go/appointment-service/domain"
@@ -32,8 +31,7 @@ func NewVeterinarianController(service *application.VeterinarianService) *Veteri
 func (ctrl *VeterinarianController) ListVeterinarians(c *gin.Context) {
 	vets, err := ctrl.service.FindAll()
 	if err != nil {
-		logrus.WithError(err).Error("Failed to list veterinarians")
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to list veterinarians"))
+		respondError(c, err, "Failed to list veterinarians")
 		return
 	}
 
@@ -51,8 +49,7 @@ func (ctrl *VeterinarianController) ListVeterinarians(c *gin.Context) {
 func (ctrl *VeterinarianController) ListActiveVeterinarians(c *gin.Context) {
 	vets, err := ctrl.service.FindActive()
 	if err != nil {
-		logrus.WithError(err).Error("Failed to list active veterinarians")
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to list active veterinarians"))
+		respondError(c, err, "Failed to list active veterinarians")
 		return
 	}
 
@@ -78,8 +75,7 @@ func (ctrl *VeterinarianController) GetVeterinarian(c *gin.Context) {
 
 	vet, err := ctrl.service.FindByID(uint(id))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find veterinarian with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewNotFoundError("Veterinarian not found"))
+		respondError(c, err, "Failed to get veterinarian")
 		return
 	}
 
@@ -104,8 +100,7 @@ func (ctrl *VeterinarianController) GetVeterinariansBySpecialty(c *gin.Context) 
 
 	vets, err := ctrl.service.FindBySpecialty(specialty)
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find veterinarians with specialty %s", specialty)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to retrieve veterinarians"))
+		respondError(c, err, "Failed to retrieve veterinarians")
 		return
 	}
 
@@ -129,8 +124,7 @@ func (ctrl *VeterinarianController) CreateVeterinarian(c *gin.Context) {
 	}
 
 	if err := ctrl.service.Create(&vet); err != nil {
-		logrus.WithError(err).Error("Failed to create veterinarian")
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+		respondError(c, err, "Failed to create veterinarian")
 		return
 	}
 
@@ -163,8 +157,7 @@ func (ctrl *VeterinarianController) UpdateVeterinarian(c *gin.Context) {
 
 	vet.ID = uint(id)
 	if err := ctrl.service.Update(&vet); err != nil {
-		logrus.WithError(err).Errorf("Failed to update veterinarian with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+		respondError(c, err, "Failed to update veterinarian")
 		return
 	}
 
@@ -189,8 +182,7 @@ func (ctrl *VeterinarianController) DeleteVeterinarian(c *gin.Context) {
 	}
 
 	if err := ctrl.service.Delete(uint(id)); err != nil {
-		logrus.WithError(err).Errorf("Failed to delete veterinarian with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewNotFoundError("Veterinarian not found"))
+		respondError(c, err, "Failed to delete veterinarian")
 		return
 	}
 

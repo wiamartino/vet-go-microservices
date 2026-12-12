@@ -28,7 +28,7 @@ func (r *AppointmentRepository) FindAll() ([]domain.Appointment, error) {
 func (r *AppointmentRepository) FindByID(id uint) (domain.Appointment, error) {
 	var appointment domain.Appointment
 	if err := r.db.Preload("Veterinarian").First(&appointment, id).Error; err != nil {
-		return domain.Appointment{}, err
+		return domain.Appointment{}, mapErr(err)
 	}
 	return appointment, nil
 }
@@ -76,7 +76,7 @@ func (r *AppointmentRepository) FindByStatus(status domain.AppointmentStatus) ([
 }
 
 func (r *AppointmentRepository) Create(appointment *domain.Appointment) error {
-	return r.db.Create(appointment).Error
+	return r.db.Omit(clause.Associations).Create(appointment).Error
 }
 
 func (r *AppointmentRepository) Update(appointment *domain.Appointment) error {

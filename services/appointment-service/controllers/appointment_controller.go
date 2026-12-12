@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sirupsen/logrus"
 
 	"github.com/vet-go/appointment-service/application"
 	"github.com/vet-go/appointment-service/domain"
@@ -33,8 +32,7 @@ func NewAppointmentController(service *application.AppointmentService) *Appointm
 func (ctrl *AppointmentController) ListAppointments(c *gin.Context) {
 	appointments, err := ctrl.service.FindAll()
 	if err != nil {
-		logrus.WithError(err).Error("Failed to list appointments")
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to list appointments"))
+		respondError(c, err, "Failed to list appointments")
 		return
 	}
 
@@ -60,8 +58,7 @@ func (ctrl *AppointmentController) GetAppointment(c *gin.Context) {
 
 	appointment, err := ctrl.service.FindByID(uint(id))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find appointment with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewNotFoundError("Appointment not found"))
+		respondError(c, err, "Failed to get appointment")
 		return
 	}
 
@@ -87,8 +84,7 @@ func (ctrl *AppointmentController) GetAppointmentsByPet(c *gin.Context) {
 
 	appointments, err := ctrl.service.FindByPetID(uint(petID))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find appointments for pet %d", petID)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to retrieve appointments"))
+		respondError(c, err, "Failed to retrieve appointments")
 		return
 	}
 
@@ -114,8 +110,7 @@ func (ctrl *AppointmentController) GetAppointmentsByClient(c *gin.Context) {
 
 	appointments, err := ctrl.service.FindByClientID(uint(clientID))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find appointments for client %d", clientID)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to retrieve appointments"))
+		respondError(c, err, "Failed to retrieve appointments")
 		return
 	}
 
@@ -141,8 +136,7 @@ func (ctrl *AppointmentController) GetAppointmentsByVeterinarian(c *gin.Context)
 
 	appointments, err := ctrl.service.FindByVeterinarianID(uint(vetID))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find appointments for veterinarian %d", vetID)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to retrieve appointments"))
+		respondError(c, err, "Failed to retrieve appointments")
 		return
 	}
 
@@ -182,8 +176,7 @@ func (ctrl *AppointmentController) GetAppointmentsByDateRange(c *gin.Context) {
 
 	appointments, err := ctrl.service.FindByDateRange(start, end)
 	if err != nil {
-		logrus.WithError(err).Error("Failed to find appointments by date range")
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+		respondError(c, err, "Failed to retrieve appointments")
 		return
 	}
 
@@ -208,8 +201,7 @@ func (ctrl *AppointmentController) GetAppointmentsByStatus(c *gin.Context) {
 
 	appointments, err := ctrl.service.FindByStatus(domain.AppointmentStatus(statusStr))
 	if err != nil {
-		logrus.WithError(err).Errorf("Failed to find appointments with status %s", statusStr)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError("Failed to retrieve appointments"))
+		respondError(c, err, "Failed to retrieve appointments")
 		return
 	}
 
@@ -232,9 +224,8 @@ func (ctrl *AppointmentController) CreateAppointment(c *gin.Context) {
 		return
 	}
 
-	if err := ctrl.service.Create(&appointment); err != nil {
-		logrus.WithError(err).Error("Failed to create appointment")
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+	if err := ctrl.service.Create(&appointment, c.GetHeader("Authorization")); err != nil {
+		respondError(c, err, "Failed to create appointment")
 		return
 	}
 
@@ -266,9 +257,8 @@ func (ctrl *AppointmentController) UpdateAppointment(c *gin.Context) {
 	}
 
 	appointment.ID = uint(id)
-	if err := ctrl.service.Update(&appointment); err != nil {
-		logrus.WithError(err).Errorf("Failed to update appointment with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+	if err := ctrl.service.Update(&appointment, c.GetHeader("Authorization")); err != nil {
+		respondError(c, err, "Failed to update appointment")
 		return
 	}
 
@@ -301,13 +291,12 @@ func (ctrl *AppointmentController) UpdateAppointmentStatus(c *gin.Context) {
 		return
 	}
 
-	if err := ctrl.service.UpdateStatus(uint(id), req.Status); err != nil {
-		logrus.WithError(err).Errorf("Failed to update appointment status for ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewInternalError(err.Error()))
+	appointment, err := ctrl.service.UpdateStatus(uint(id), req.Status)
+	if err != nil {
+		respondError(c, err, "Failed to update appointment status")
 		return
 	}
 
-	appointment, _ := ctrl.service.FindByID(uint(id))
 	response.RespondWithSuccess(c, http.StatusOK, appointment)
 }
 
@@ -329,8 +318,7 @@ func (ctrl *AppointmentController) DeleteAppointment(c *gin.Context) {
 	}
 
 	if err := ctrl.service.Delete(uint(id)); err != nil {
-		logrus.WithError(err).Errorf("Failed to delete appointment with ID %d", id)
-		response.RespondWithAppError(c, sharedErrors.NewNotFoundError("Appointment not found"))
+		respondError(c, err, "Failed to delete appointment")
 		return
 	}
 

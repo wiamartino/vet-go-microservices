@@ -42,8 +42,12 @@ func main() {
 	vetRepo := repositories.NewVeterinarianRepository(db)
 
 	// Initialize services
-	appointmentService := application.NewAppointmentService(appointmentRepo)
-	vetService := application.NewVeterinarianService(vetRepo)
+	clientServiceURL := os.Getenv("CLIENT_SERVICE_URL")
+	if clientServiceURL == "" {
+		clientServiceURL = "http://localhost:8082"
+	}
+	appointmentService := application.NewAppointmentService(appointmentRepo, vetRepo, application.NewHTTPPetChecker(clientServiceURL))
+	vetService := application.NewVeterinarianService(vetRepo, appointmentRepo)
 
 	// Initialize controllers
 	appointmentController := controllers.NewAppointmentController(appointmentService)

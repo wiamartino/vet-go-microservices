@@ -28,8 +28,26 @@ type Appointment struct {
 	CreatedAt       time.Time         `json:"created_at,omitempty"`
 	UpdatedAt       time.Time         `json:"updated_at,omitempty"`
 
-	// Relationships
-	Veterinarian Veterinarian `gorm:"foreignKey:VeterinarianID" json:"veterinarian,omitempty"`
+	// Loaded for responses, never taken from request bodies: binding:"-"
+	// stops request validation from requiring a full nested veterinarian
+	// (whose fields are required) on every appointment request.
+	Veterinarian Veterinarian `gorm:"foreignKey:VeterinarianID" json:"veterinarian,omitempty" binding:"-"`
+}
+
+// ValidStatuses lists every AppointmentStatus.
+var ValidStatuses = map[AppointmentStatus]bool{
+	StatusScheduled:  true,
+	StatusConfirmed:  true,
+	StatusInProgress: true,
+	StatusCompleted:  true,
+	StatusCancelled:  true,
+	StatusNoShow:     true,
+}
+
+// IsFinal reports whether an appointment in this status is over and can no
+// longer be changed.
+func (s AppointmentStatus) IsFinal() bool {
+	return s == StatusCompleted || s == StatusCancelled || s == StatusNoShow
 }
 
 // AppointmentRepository defines methods for appointment data access
