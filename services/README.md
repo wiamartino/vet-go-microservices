@@ -4,16 +4,18 @@ This directory contains the microservices architecture for the veterinary manage
 
 ## Architecture Overview
 
-The system is split into 6 microservices plus an API Gateway:
+The system is split into 5 microservices behind an API Gateway:
 
 ### Services
 
-1. **Auth Service** (Port 8081) - Authentication and authorization
-2. **Client Service** (Port 8082) - Client and pet management
+1. **Auth Service** (Port 8081) - Users, login and JWT tokens
+2. **Client Service** (Port 8082) - Clients, pets and allergies
 3. **Appointment Service** (Port 8083) - Appointments and veterinarians
-4. **Medical Service** (Port 8084) - Medical records, treatments, medications
+4. **Medical Service** (Port 8084) - Medical records, treatments, medications, vaccinations and surgeries
 5. **Billing Service** (Port 8085) - Invoices and payments
-6. **API Gateway** (Port 8080) - Request routing and orchestration
+
+The **API Gateway** (Port 8080) is the single entry point: it forwards each
+request to the service that owns the resource.
 
 ### Databases
 
@@ -78,76 +80,148 @@ go run main.go
 
 ## API Documentation
 
-### API Gateway Endpoints
+All requests go through the API Gateway at `http://localhost:8080`. Every
+route except register and login needs an `Authorization: Bearer <token>`
+header; the token comes from login.
 
-All requests go through the API Gateway at `http://localhost:8080`
+Responses use `{"status": "success", "data": ...}` (billing uses
+`{"success": true, "data": ...}`). Errors carry a status that says what went
+wrong: 400 invalid input or a reference to a record that doesn't exist, 401
+missing or invalid token, 404 the addressed record doesn't exist, 409 the
+change conflicts with the record's state, 502 another service couldn't be
+reached.
 
-#### Authentication
-
-```
-POST /api/v1/auth/register     - Register new user
-POST /api/v1/auth/login        - Login and get JWT token
-POST /api/v1/auth/refresh      - Refresh JWT token
-```
-
-#### Clients
-
-```
-GET    /api/v1/clients         - List all clients
-GET    /api/v1/clients/:id     - Get client by ID
-POST   /api/v1/clients         - Create client
-PUT    /api/v1/clients/:id     - Update client
-DELETE /api/v1/clients/:id     - Delete client
-```
-
-#### Pets
+#### Authentication (auth-service)
 
 ```
-GET    /api/v1/pets            - List all pets
-GET    /api/v1/pets/:id        - Get pet by ID
-POST   /api/v1/pets            - Create pet
-PUT    /api/v1/pets/:id        - Update pet
-DELETE /api/v1/pets/:id        - Delete pet
+POST   /api/v1/auth/register              Register (always as role "user")
+POST   /api/v1/auth/login                 Log in and get a JWT
+POST   /api/v1/auth/refresh               Refresh a JWT
 ```
 
-#### Appointments
+#### Clients, pets and allergies (client-service)
 
 ```
-GET    /api/v1/appointments            - List all appointments
-GET    /api/v1/appointments/:id        - Get appointment by ID
-POST   /api/v1/appointments            - Create appointment
-PUT    /api/v1/appointments/:id        - Update appointment
-DELETE /api/v1/appointments/:id        - Delete appointment
+GET    /api/v1/clients                    List clients
+GET    /api/v1/clients/:id                Get a client
+POST   /api/v1/clients                    Create (email must be unique: 409)
+PUT    /api/v1/clients/:id                Update
+DELETE /api/v1/clients/:id                Delete (409 while the client has pets)
+GET    /api/v1/clients/:id/pets           A client's pets
+
+GET    /api/v1/pets                       List pets
+GET    /api/v1/pets/:id                   Get a pet
+POST   /api/v1/pets                       Create (client must exist: 400)
+PUT    /api/v1/pets/:id                   Update
+DELETE /api/v1/pets/:id                   Delete, with its allergies
+GET    /api/v1/pets/:id/allergies         A pet's allergies
+GET    /api/v1/pets/:id/allergies/active  A pet's active allergies
+
+GET    /api/v1/allergies                  List allergies
+GET    /api/v1/allergies/:id              Get an allergy
+GET    /api/v1/allergies/severity?severity=mild|moderate|severe|fatal
+POST   /api/v1/allergies                  Create
+PUT    /api/v1/allergies/:id              Update
+PATCH  /api/v1/allergies/:id/deactivate   Mark resolved
+PATCH  /api/v1/allergies/:id/reactivate   Mark active again
+DELETE /api/v1/allergies/:id              Delete
 ```
 
-#### Veterinarians
+#### Appointments and veterinarians (appointment-service)
 
 ```
-GET    /api/v1/veterinarians           - List all veterinarians
-GET    /api/v1/veterinarians/:id       - Get veterinarian by ID
-POST   /api/v1/veterinarians           - Create veterinarian
-PUT    /api/v1/veterinarians/:id       - Update veterinarian
+GET    /api/v1/appointments               List appointments
+GET    /api/v1/appointments/:id           Get an appointment
+GET    /api/v1/appointments/range?start=<RFC3339>&end=<RFC3339>
+GET    /api/v1/appointments/status?status=<status>
+POST   /api/v1/appointments               Book (future date, active vet, pet of that client)
+PUT    /api/v1/appointments/:id           Update (409 once completed, cancelled or no-show)
+PATCH  /api/v1/appointments/:id/status    Change status
+DELETE /api/v1/appointments/:id           Delete
+GET    /api/v1/pets/:id/appointments      A pet's appointments
+GET    /api/v1/clients/:id/appointments   A client's appointments
+
+GET    /api/v1/veterinarians              List veterinarians
+GET    /api/v1/veterinarians/active       Active veterinarians
+GET    /api/v1/veterinarians/specialty?specialty=<name>
+GET    /api/v1/veterinarians/:id          Get a veterinarian
+POST   /api/v1/veterinarians              Create (email and license unique: 409)
+PUT    /api/v1/veterinarians/:id          Update
+DELETE /api/v1/veterinarians/:id          Delete (409 with appointments: deactivate instead)
+GET    /api/v1/veterinarians/:id/appointments
 ```
 
-#### Medical Records
+#### Medical history (medical-service)
 
 ```
-GET    /api/v1/medical-records         - List all medical records
-GET    /api/v1/medical-records/:id     - Get medical record by ID
-POST   /api/v1/medical-records         - Create medical record
-PUT    /api/v1/medical-records/:id     - Update medical record
-DELETE /api/v1/medical-records/:id     - Delete medical record
+GET    /api/v1/medical-records            List records
+GET    /api/v1/medical-records/:id        Get a record with its treatments, medications, vaccinations, surgeries
+POST   /api/v1/medical-records            Create (pet must exist: 400)
+PUT    /api/v1/medical-records/:id        Update
+DELETE /api/v1/medical-records/:id        Delete with its treatments and medications;
+                                          linked vaccinations and surgeries are kept, unlinked
+GET    /api/v1/pets/:id/medical-records   A pet's records
+
+GET|POST        /api/v1/treatments        List / create (on an existing medical record)
+GET|PUT|DELETE  /api/v1/treatments/:id
+GET|POST        /api/v1/medications       List / create (on an existing medical record)
+GET|PUT|DELETE  /api/v1/medications/:id
+
+GET    /api/v1/vaccinations               List vaccinations
+GET    /api/v1/vaccinations/:id           Get a vaccination
+GET    /api/v1/vaccinations/due?days=30   Scheduled and due within N days (overdue included)
+GET    /api/v1/vaccinations/overdue       Scheduled and past due
+POST   /api/v1/vaccinations               Schedule (pet must exist)
+PUT    /api/v1/vaccinations/:id           Update details (status is kept)
+PATCH  /api/v1/vaccinations/:id/complete  Record as given: {"veterinarian_id", "side_effects"}
+PATCH  /api/v1/vaccinations/:id/cancel    Cancel a scheduled vaccination
+DELETE /api/v1/vaccinations/:id           Delete
+GET    /api/v1/pets/:id/vaccinations      A pet's vaccinations
+
+GET    /api/v1/surgeries                  List surgeries
+GET    /api/v1/surgeries/:id              Get a surgery
+GET    /api/v1/surgeries/status?status=scheduled|in_progress|completed|cancelled
+GET    /api/v1/surgeries/scheduled?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD   (both days inclusive)
+POST   /api/v1/surgeries                  Schedule (pet and veterinarian must exist)
+PUT    /api/v1/surgeries/:id              Update details (status is kept)
+PATCH  /api/v1/surgeries/:id/start        scheduled -> in_progress
+PATCH  /api/v1/surgeries/:id/complete     -> completed: {"post_op_care", "complications"}
+PATCH  /api/v1/surgeries/:id/cancel       Cancel one that isn't completed
+DELETE /api/v1/surgeries/:id              Delete
+GET    /api/v1/pets/:id/surgeries         A pet's surgeries
 ```
 
-#### Invoices
+#### Billing (billing-service)
 
 ```
-GET    /api/v1/invoices                - List all invoices
-GET    /api/v1/invoices/:id            - Get invoice by ID
-POST   /api/v1/invoices                - Create invoice
-PUT    /api/v1/invoices/:id            - Update invoice
-DELETE /api/v1/invoices/:id            - Delete invoice
+GET    /api/v1/invoices                   List invoices
+GET    /api/v1/invoices/:id               Get an invoice with items and payments
+GET    /api/v1/invoices/status/:status    Invoices in a status
+GET    /api/v1/invoices/overdue           Unpaid invoices past their due date
+POST   /api/v1/invoices                   Create (client and pet must exist; at least one item;
+                                          totals are computed from the items)
+PUT    /api/v1/invoices/:id               Update due_date, notes, appointment_id, items
+PATCH  /api/v1/invoices/:id/cancel        Cancel
+DELETE /api/v1/invoices/:id               Delete (409 once it has payments: cancel instead)
+GET    /api/v1/invoices/:id/payments      An invoice's payments
+GET    /api/v1/clients/:id/invoices       A client's invoices
+GET    /api/v1/pets/:id/invoices          A pet's invoices
+
+GET|POST        /api/v1/payments          List / record (can't exceed the balance)
+GET|PUT|DELETE  /api/v1/payments/:id
 ```
+
+### How the services depend on each other
+
+Records owned by another service are checked over HTTP when they're
+referenced, forwarding the caller's token:
+
+- appointment-service asks client-service that the pet exists and belongs to the client
+- medical-service asks client-service for pets and appointment-service for veterinarians
+- billing-service asks client-service for the client and pet
+
+If the owning service can't be reached, the request fails with 502 rather
+than storing a reference that was never checked.
 
 ## Health Checks
 
@@ -189,16 +263,24 @@ Services communicate via HTTP/REST:
 ### Testing
 
 ```bash
-# Test individual service
-cd services/auth-service
-go test ./...
+# Unit tests of every service
+make -f Makefile.microservices test
 
-# Integration testing
-# Make sure services are running
+# End-to-end test of the whole system through the gateway, against the
+# running compose stack
 docker-compose -f docker-compose.microservices.yml up -d
-# Run integration tests
-go test ./tests/integration/...
+make -f Makefile.microservices test-e2e
+
+# Or without Docker: runs every service as a local process against a
+# PostgreSQL server (PGHOST/PGPORT/PGUSER/PGPASSWORD), then the same test
+make -f Makefile.microservices test-e2e-local
 ```
+
+The end-to-end test (`services/e2e`) walks through a clinic visit: register
+and log in, client and pet, allergies, a veterinarian and an appointment, a
+medical record with treatments and medications, a vaccination and a surgery
+through their workflows, and an invoice paid in full. It checks the
+cross-service lookups and the deletion rules along the way.
 
 ### Monitoring
 

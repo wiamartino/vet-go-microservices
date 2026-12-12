@@ -2,6 +2,13 @@
 bin/
 *.exe
 *.test
+# `go build` in a service directory writes a binary named after it
+/services/*/auth-service
+/services/*/client-service
+/services/*/appointment-service
+/services/*/medical-service
+/services/*/billing-service
+/services/*/api-gateway
 
 # Test coverage
 coverage/
