@@ -12,6 +12,7 @@ import (
 	"billing-service/infrastructure/database"
 	"billing-service/infrastructure/repositories"
 	"billing-service/routes"
+	"github.com/vet-go/shared/events"
 )
 
 func main() {
@@ -82,7 +83,9 @@ func main() {
 	paymentCtrl := controllers.NewPaymentController(paymentService)
 
 	// Setup routes
-	router := routes.SetupRoutes(invoiceCtrl, paymentCtrl)
+	router := routes.SetupRoutes(invoiceCtrl, paymentCtrl, map[string]events.HandlerFunc{
+		events.PetDeleted: invoiceService.HandlePetDeleted,
+	})
 
 	// Start server
 	port := os.Getenv("SERVER_PORT")

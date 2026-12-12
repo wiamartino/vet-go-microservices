@@ -52,7 +52,10 @@ func (f *fakeClients) Create(c *domain.Client) error {
 func (f *fakeClients) Update(c *domain.Client) error { f.rows[c.ClientID] = *c; return nil }
 func (f *fakeClients) Delete(id uint) error          { delete(f.rows, id); return nil }
 
-type fakePets struct{ rows map[uint]domain.Pet }
+type fakePets struct {
+	rows   map[uint]domain.Pet
+	outbox []domain.OutboxMessage // stored with the last Delete
+}
 
 func (f *fakePets) FindAll() ([]domain.Pet, error) { return nil, nil }
 func (f *fakePets) FindByID(id uint) (domain.Pet, error) {
@@ -77,7 +80,11 @@ func (f *fakePets) Create(p *domain.Pet) error {
 	return nil
 }
 func (f *fakePets) Update(p *domain.Pet) error { f.rows[p.PetID] = *p; return nil }
-func (f *fakePets) Delete(id uint) error       { delete(f.rows, id); return nil }
+func (f *fakePets) Delete(id uint, outbox []domain.OutboxMessage) error {
+	delete(f.rows, id)
+	f.outbox = outbox
+	return nil
+}
 
 type fakeAllergies struct{ rows map[uint]domain.Allergy }
 
@@ -138,7 +145,7 @@ func TestClientWithPetsCannotBeDeleted(t *testing.T) {
 
 func TestPetNeedsExistingClient(t *testing.T) {
 	clients, pets, _ := fixture()
-	svc := NewPetService(pets, clients)
+	svc := NewPetService(pets, clients, &fakeBilling{}, &fakePublisher{})
 
 	requireStatus(t, svc.Create(&domain.Pet{Name: "Ghost", ClientID: 99}), http.StatusBadRequest)
 	requireNoErr(t, svc.Create(&domain.Pet{Name: "Kit", ClientID: 2}))
@@ -147,7 +154,7 @@ func TestPetNeedsExistingClient(t *testing.T) {
 	requireStatus(t, svc.Update(&domain.Pet{PetID: 99, Name: "Rex", ClientID: 1}), http.StatusNotFound)
 	_, err := svc.FindByClientID(99)
 	requireStatus(t, err, http.StatusNotFound)
-	requireStatus(t, svc.Delete(99), http.StatusNotFound)
+	requireStatus(t, svc.Delete(99, ""), http.StatusNotFound)
 }
 
 func TestAllergyValidationAndActivation(t *testing.T) {

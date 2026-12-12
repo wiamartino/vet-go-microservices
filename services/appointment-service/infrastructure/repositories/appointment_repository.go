@@ -86,3 +86,9 @@ func (r *AppointmentRepository) Update(appointment *domain.Appointment) error {
 func (r *AppointmentRepository) Delete(id uint) error {
 	return r.db.Delete(&domain.Appointment{}, id).Error
 }
+
+// DeleteByPetID deletes every appointment of a pet and returns how many.
+func (r *AppointmentRepository) DeleteByPetID(petID uint) (int64, error) {
+	res := r.db.Where("pet_id = ?", petID).Delete(&domain.Appointment{})
+	return res.RowsAffected, res.Error
+}

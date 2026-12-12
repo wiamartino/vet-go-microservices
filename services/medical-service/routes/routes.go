@@ -6,6 +6,7 @@ import (
 
 	"github.com/vet-go/medical-service/controllers"
 	"github.com/vet-go/medical-service/middlewares"
+	"github.com/vet-go/shared/events"
 )
 
 // Controllers groups the handlers the router dispatches to.
@@ -17,7 +18,9 @@ type Controllers struct {
 	Surgeries      *controllers.SurgeryController
 }
 
-func SetupRouter(ctrls Controllers) *gin.Engine {
+// SetupRouter builds the router: the API under /api/v1 and the endpoint
+// receiving events from other services, both behind authentication.
+func SetupRouter(ctrls Controllers, eventHandlers map[string]events.HandlerFunc) *gin.Engine {
 	router := gin.Default()
 
 	config := cors.DefaultConfig()
@@ -30,8 +33,13 @@ func SetupRouter(ctrls Controllers) *gin.Engine {
 		c.JSON(200, gin.H{"status": "healthy", "service": "medical-service"})
 	})
 
+	auth := middlewares.AuthMiddleware()
+
+	// Events from other services; not routed by the API gateway.
+	router.POST(events.Path, auth, middlewares.RequireRole(events.RoleService), events.Handler(eventHandlers))
+
 	protected := router.Group("/api/v1")
-	protected.Use(middlewares.AuthMiddleware())
+	protected.Use(auth)
 	RegisterRoutes(protected, ctrls)
 
 	return router

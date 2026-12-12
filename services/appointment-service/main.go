@@ -12,6 +12,7 @@ import (
 	"github.com/vet-go/appointment-service/infrastructure/database"
 	"github.com/vet-go/appointment-service/infrastructure/repositories"
 	"github.com/vet-go/appointment-service/routes"
+	"github.com/vet-go/shared/events"
 	sharedLogging "github.com/vet-go/shared/logging"
 )
 
@@ -54,7 +55,9 @@ func main() {
 	vetController := controllers.NewVeterinarianController(vetService)
 
 	// Setup router
-	router := routes.SetupRouter(appointmentController, vetController)
+	router := routes.SetupRouter(appointmentController, vetController, map[string]events.HandlerFunc{
+		events.PetDeleted: appointmentService.HandlePetDeleted,
+	})
 
 	// Get server port from environment
 	port := os.Getenv("SERVER_PORT")

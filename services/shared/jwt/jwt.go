@@ -17,8 +17,19 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-// GenerateToken creates a new JWT token
+// GenerateToken creates a new JWT token, valid for JWT_TIMEOUT_HOURS
+// (24 by default).
 func GenerateToken(userID uint, email, role string) (string, error) {
+	timeout := 24 // default 24 hours
+	if t, err := strconv.Atoi(os.Getenv("JWT_TIMEOUT_HOURS")); err == nil && t > 0 {
+		timeout = t
+	}
+	return GenerateTokenFor(userID, email, role, time.Duration(timeout)*time.Hour)
+}
+
+// GenerateTokenFor creates a JWT token valid for the given duration, signed
+// with JWT_SECRET_KEY.
+func GenerateTokenFor(userID uint, email, role string, validFor time.Duration) (string, error) {
 	secretKey := os.Getenv("JWT_SECRET_KEY")
 	if secretKey == "" {
 		return "", errors.New("JWT_SECRET_KEY not set")
@@ -29,24 +40,15 @@ func GenerateToken(userID uint, email, role string) (string, error) {
 		issuer = "vet-go"
 	}
 
-	timeoutStr := os.Getenv("JWT_TIMEOUT_HOURS")
-	timeout := 24 // default 24 hours
-	if timeoutStr != "" {
-		if t, err := strconv.Atoi(timeoutStr); err == nil {
-			timeout = t
-		}
-	}
-
-	expirationTime := time.Now().Add(time.Duration(timeout) * time.Hour)
-
+	now := time.Now()
 	claims := &Claims{
 		UserID: userID,
 		Email:  email,
 		Role:   role,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(expirationTime),
+			ExpiresAt: jwt.NewNumericDate(now.Add(validFor)),
 			Issuer:    issuer,
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			IssuedAt:  jwt.NewNumericDate(now),
 		},
 	}
 
