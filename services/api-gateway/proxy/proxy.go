@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,10 @@ type ServiceProxy struct {
 	client         *http.Client
 }
 
+// statusClientClosedRequest is the non-standard status (from nginx) recorded
+// for a request the client abandoned before the backend answered.
+const statusClientClosedRequest = 499
+
 // proxiedResponse is a fully-read backend response.
 type proxiedResponse struct {
 	status int
@@ -40,6 +45,11 @@ func NewServiceProxy(serviceName, serviceURL string) *ServiceProxy {
 		ReadyToTrip: func(counts gobreaker.Counts) bool {
 			failureRatio := float64(counts.TotalFailures) / float64(counts.Requests)
 			return counts.Requests >= 3 && failureRatio >= 0.6
+		},
+		// A request the client cancelled says nothing about the backend's
+		// health, so it must not count towards tripping the breaker.
+		IsSuccessful: func(err error) bool {
+			return err == nil || errors.Is(err, context.Canceled)
 		},
 		OnStateChange: func(name string, from gobreaker.State, to gobreaker.State) {
 			logrus.Warnf("Circuit breaker '%s' state changed from %s to %s", name, from, to)
@@ -68,6 +78,12 @@ func (sp *ServiceProxy) ProxyRequest(c *gin.Context) {
 	})
 
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			// The client went away; nobody is waiting for a response.
+			logrus.WithField("path", c.Request.URL.Path).Debug("Proxy request cancelled by client")
+			c.AbortWithStatus(statusClientClosedRequest)
+			return
+		}
 		if errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
 			logrus.WithError(err).Warn("Circuit breaker rejected request")
 			response.RespondWithError(c, http.StatusServiceUnavailable, "Service temporarily unavailable")
